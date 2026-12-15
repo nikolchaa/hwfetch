@@ -1,10 +1,13 @@
 mod env;
 mod info;
+mod logo;
 
 use std::io::Write;
+use std::process::ExitCode;
 
 use hwinfo_core::{BatteryState, GpuKind, Section};
 use info::Info;
+use logo::{ColorMode, Logo};
 
 const SECTIONS: [Section; 8] = [
     Section::Os,
@@ -17,24 +20,121 @@ const SECTIONS: [Section; 8] = [
     Section::Battery,
 ];
 
-fn main() {
+const HELP: &str = "\
+Usage: hwfetch [options]
+
+Options:
+  -l, --logo <name>   Use this logo instead of the detected one (`none` hides it)
+      --logos         Show every built-in logo and exit
+  -h, --help          Print this help
+  -V, --version       Print the version
+";
+
+#[derive(Default)]
+struct Args {
+    logo: Option<String>,
+    gallery: bool,
+}
+
+fn parse_args() -> Result<Option<Args>, lexopt::Error> {
+    use lexopt::prelude::*;
+
+    let mut args = Args::default();
+    let mut parser = lexopt::Parser::from_env();
+    while let Some(arg) = parser.next()? {
+        match arg {
+            Short('l') | Long("logo") => args.logo = Some(parser.value()?.string()?),
+            Long("logos") => args.gallery = true,
+            Short('h') | Long("help") => {
+                print!("{HELP}");
+                return Ok(None);
+            }
+            Short('V') | Long("version") => {
+                println!("hwfetch {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
+            _ => return Err(arg.unexpected()),
+        }
+    }
+    Ok(Some(args))
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(Some(args)) => args,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("hwfetch: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mode = ColorMode::detect();
+
+    if args.gallery {
+        let gallery = logo::gallery(mode, logo::terminal_columns());
+        let _ = std::io::stdout().lock().write_all(gallery.as_bytes());
+        return ExitCode::SUCCESS;
+    }
+
+    let logo = match args.logo.as_deref() {
+        Some("none") => None,
+        Some(name) => match Logo::builtin(name) {
+            Some(logo) => Some(logo),
+            None => {
+                let names: Vec<_> = Logo::names().collect();
+                eprintln!(
+                    "hwfetch: no logo called `{name}`; try one of: {}",
+                    names.join(", ")
+                );
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
+
     let mut info = info::gather(&SECTIONS);
     info::software(&mut info, true, true, true);
 
-    let mut out = String::new();
+    let logo = match args.logo {
+        Some(_) => logo,
+        None => Logo::builtin(logo::detect(info.os.as_ref())),
+    };
+    let accent = logo.as_ref().map_or(logo::Rgb(240, 103, 216), Logo::accent);
+    let (key, reset) = match mode {
+        ColorMode::Off => (String::new(), ""),
+        _ => (format!("\x1b[1m{}", mode.fg(accent)), "\x1b[0m"),
+    };
+
     let title = format!(
         "{}@{}",
         info.user.as_deref().unwrap_or("user"),
         info.host.as_deref().unwrap_or("host")
     );
-    out.push_str(&format!(
-        "\x1b[1;35m{title}\x1b[0m\n{}\n",
-        "-".repeat(title.len())
-    ));
-    for (key, value) in lines(&info) {
-        out.push_str(&format!("\x1b[1;35m{key}\x1b[0m: {value}\n"));
+    let mut text = vec![format!("{key}{title}{reset}"), "-".repeat(title.len())];
+    for (name, value) in lines(&info) {
+        text.push(format!("{key}{name}{reset}: {value}"));
+    }
+
+    let art = logo.as_ref().map(|l| l.render(mode)).unwrap_or_default();
+    let width = logo.as_ref().map_or(0, Logo::width);
+    let mut out = String::new();
+    for i in 0..art.len().max(text.len()) {
+        match art.get(i) {
+            Some(line) => out.push_str(line),
+            None => out.push_str(&" ".repeat(width)),
+        }
+        if let Some(line) = text.get(i) {
+            if width > 0 {
+                out.push_str("   ");
+            }
+            out.push_str(line);
+        }
+        let trimmed = out.trim_end_matches(' ').len();
+        out.truncate(trimmed);
+        out.push('\n');
     }
     let _ = std::io::stdout().lock().write_all(out.as_bytes());
+    ExitCode::SUCCESS
 }
 
 fn lines(info: &Info) -> Vec<(String, String)> {
