@@ -1,0 +1,32 @@
+[package]
+name = "hwfetch"
+version = "0.1.0"
+edition = "2021"
+description = "A fast, fully configurable system fetch tool built on hwinfo-core"
+license = "MIT"
+repository = "https://github.com/nikolchaa/hwfetch"
+readme = "README.md"
+keywords = ["fetch", "neofetch", "sysinfo", "hardware", "cli"]
+categories = ["command-line-utilities"]
+rust-version = "1.95"
+
+[dependencies]
+hwinfo-core = { version = "1", default-features = false, features = ["battery"] }
+lexopt = "0.3"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+unicode-width = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Until hwinfo-core 1.1 is on crates.io.
+[patch.crates-io]
+hwinfo-core = { git = "https://github.com/nikolchaa/tauri-plugin-hwinfo" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
