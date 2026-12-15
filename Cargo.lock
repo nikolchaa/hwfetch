@@ -244,7 +244,8 @@ dependencies = [
 [[package]]
 name = "hwinfo-core"
 version = "1.1.0"
-source = "git+https://github.com/nikolchaa/tauri-plugin-hwinfo#dec0c9ba07d4e513151a1f4ffecc280155dd6f54"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78516260e70bdc4e8577cf5395c0c13d066bf099268a193b96cd8992c9800811"
 dependencies = [
  "dispatch2",
  "jni",
