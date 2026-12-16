@@ -207,7 +207,7 @@ fn fetch(
     let mark = Instant::now();
     let has = |m: &str| cfg.modules.iter().any(|x| x == m);
     let background = Background::start(cfg, &has);
-    let mut info = info::gather(&sections, args.stat);
+    let mut info = info::gather(&sections);
     let scan_wall = mark.elapsed();
     info::software(&mut info, &has);
     background.finish(&mut info);

@@ -33,14 +33,14 @@ pub struct Info {
     pub warnings: Vec<String>,
 }
 
-pub fn gather(sections: &[Section], stat: bool) -> Info {
+pub fn gather(sections: &[Section]) -> Info {
     let mut info = Info::default();
     let start = Instant::now();
     info.user = env::user();
     info.host = env::host();
     info.timings.push(("user, host".into(), start.elapsed()));
 
-    for (section, scan, took) in scan(sections, stat) {
+    for (section, scan, took) in scan(sections) {
         info.warnings.extend(scan.scan.warnings.iter().cloned());
         merge(&mut info, scan);
         info.timings.push((section, took));
@@ -48,13 +48,9 @@ pub fn gather(sections: &[Section], stat: bool) -> Info {
     info
 }
 
-/// The engine runs sections one after another. On Linux every section is a
-/// handful of `/proc` and `/sys` reads, so running them side by side is free
-/// time; elsewhere the backends share per-thread state (WMI connections,
-/// `system_profiler` output) and are left in one scan.
-/// `--stat` scans one section at a time on other platforms too, so each gets
-/// its own figure.
-fn scan(sections: &[Section], stat: bool) -> Vec<(String, SystemInfo, Duration)> {
+/// The engine runs sections one after another; each of them is a handful of
+/// direct reads, so running them side by side is free time.
+fn scan(sections: &[Section]) -> Vec<(String, SystemInfo, Duration)> {
     let timed = |sections: &[Section]| {
         let start = Instant::now();
         let info =
@@ -65,23 +61,17 @@ fn scan(sections: &[Section], stat: bool) -> Vec<(String, SystemInfo, Duration)>
         };
         (name, info, start.elapsed())
     };
-    if sections.is_empty() {
-        return Vec::new();
+    match sections {
+        [] => Vec::new(),
+        [_] => vec![timed(sections)],
+        _ => std::thread::scope(|s| {
+            let handles: Vec<_> = sections
+                .chunks(1)
+                .map(|one| s.spawn(move || timed(one)))
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        }),
     }
-    if !cfg!(target_os = "linux") || sections.len() == 1 {
-        if stat {
-            return sections.chunks(1).map(timed).collect();
-        }
-        return vec![timed(sections)];
-    }
-
-    std::thread::scope(|s| {
-        let handles: Vec<_> = sections
-            .chunks(1)
-            .map(|one| s.spawn(move || timed(one)))
-            .collect();
-        handles.into_iter().filter_map(|h| h.join().ok()).collect()
-    })
 }
 
 fn merge(info: &mut Info, scan: SystemInfo) {
