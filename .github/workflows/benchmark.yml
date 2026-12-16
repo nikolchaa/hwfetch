@@ -49,7 +49,7 @@ jobs:
           mkdir -p "$tools"
           gh release download -R sharkdp/hyperfine -p '*x86_64-pc-windows-msvc.zip' -D "$RUNNER_TEMP"
           gh release download -R fastfetch-cli/fastfetch -p 'fastfetch-windows-amd64.zip' -D "$RUNNER_TEMP"
-          for z in "$RUNNER_TEMP"/*.zip; do unzip -q -o "$z" -d "$tools"; done
+          for z in "$RUNNER_TEMP"/*.zip; do 7z x -y -o"$tools" "$z" > /dev/null; done
           find "$tools" -name '*.exe' -exec dirname {} \; | sort -u | while read -r d; do
             cygpath -w "$d" >> "$GITHUB_PATH"
           done
@@ -64,7 +64,11 @@ jobs:
           hw=target/release/hwfetch
           others=()
           for tool in fastfetch macchina rustfetch; do
-            command -v "$tool" >/dev/null && others+=(-n "$tool" "$tool")
+            if "$tool" > /dev/null 2>&1; then
+              others+=(-n "$tool" "$tool")
+            else
+              echo "$tool is missing or fails here; leaving it out"
+            fi
           done
           hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
             --export-markdown defaults.md --export-json defaults.json \
