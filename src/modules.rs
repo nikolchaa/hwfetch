@@ -156,6 +156,65 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
             (None, Some(s)) => out.push(vec![("name", s.clone())]),
             _ => {}
         },
+        "packages" => {
+            if !info.packages.is_empty() {
+                let pretty = info
+                    .packages
+                    .iter()
+                    .map(|(name, n)| format!("{n} ({name})"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let total: u64 = info.packages.iter().map(|(_, n)| n).sum();
+                let mut v = vec![("pretty", pretty), ("total", total.to_string())];
+                for (name, n) in &info.packages {
+                    v.push((name, n.to_string()));
+                }
+                out.push(v);
+            }
+        }
+        "wm" => {
+            if let Some(wm) = &info.wm {
+                let mut v = vec![("name", wm.clone())];
+                opt(&mut v, "session", info.session.as_ref());
+                out.push(v);
+            }
+        }
+        "wm_theme" | "theme" | "icons" | "font" | "cursor" => {
+            let Some(look) = &info.look else { return out };
+            let toolkit = look.toolkit.map(str::to_string);
+            let v = match name {
+                "wm_theme" => look.wm_theme.clone().map(|n| vec![("name", n)]),
+                "theme" => look.theme.clone().map(|n| vec![("name", n)]),
+                "icons" => look.icons.clone().map(|n| vec![("name", n)]),
+                "font" => look.font.as_ref().map(|f| {
+                    let (name, size) = f.split_once('|').unwrap_or((f, ""));
+                    vec![("name", name.to_string()), ("size", size.to_string())]
+                }),
+                _ => look.cursor.clone().map(|n| {
+                    let mut v = vec![("name", n)];
+                    opt(&mut v, "size", look.cursor_size.as_ref());
+                    v
+                }),
+            };
+            if let Some(mut v) = v {
+                opt(&mut v, "toolkit", toolkit);
+                out.push(v);
+            }
+        }
+        "locale" => {
+            if let Some(l) = &info.locale {
+                out.push(vec![("name", l.clone())]);
+            }
+        }
+        "local_ip" => {
+            if let Some(ip) = &info.local_ip {
+                out.push(vec![
+                    ("interface", ip.interface.clone()),
+                    ("ip", ip.address.clone()),
+                    ("prefix", ip.prefix.to_string()),
+                ]);
+            }
+        }
         "terminal" => {
             if let Some(t) = &info.terminal {
                 out.push(vec![("name", t.clone())]);
@@ -252,6 +311,19 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
                     &mut v,
                     "inches",
                     d.diagonal_inches.map(|i| format!("{}", i.round())),
+                );
+                let internal = d.is_internal.or_else(|| {
+                    let connector = d.name.as_deref()?;
+                    Some(
+                        ["eDP", "LVDS", "DSI"]
+                            .iter()
+                            .any(|p| connector.starts_with(p)),
+                    )
+                });
+                opt(
+                    &mut v,
+                    "kind",
+                    internal.map(|i| if i { "Built-in" } else { "External" }),
                 );
                 if d.scale_factor > 0.0 && d.scale_factor != 1.0 {
                     v.push(("scale", format!("{}x", d.scale_factor)));

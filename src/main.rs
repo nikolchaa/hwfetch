@@ -1,11 +1,14 @@
 mod config;
 #[cfg(unix)]
 mod dbus;
+mod desktop;
 mod env;
 mod format;
+mod gvdb;
 mod info;
 mod logo;
 mod modules;
+mod packages;
 mod style;
 
 use std::io::Write;
@@ -136,19 +139,11 @@ fn run() -> Result<(), String> {
     let setup = start.elapsed();
     let mark = Instant::now();
     let has = |m: &str| cfg.modules.iter().any(|x| x == m);
-    let de_version = has("de").then(|| {
-        std::thread::spawn(|| {
-            let start = Instant::now();
-            (env::desktop_version(), start.elapsed())
-        })
-    });
+    let background = Background::start(&has);
     let mut info = info::gather(&sections, args.stat);
     let scan_wall = mark.elapsed();
-    info::software(&mut info, has("shell"), has("de"), has("terminal"));
-    if let Some((version, took)) = de_version.and_then(|h| h.join().ok()) {
-        info.desktop_version = version;
-        info.timings.push(("de version".into(), took));
-    }
+    info::software(&mut info, &has);
+    background.finish(&mut info);
 
     let mark = Instant::now();
     let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir.as_deref())?;
@@ -189,6 +184,51 @@ fn run() -> Result<(), String> {
     }
     let _ = std::io::stdout().lock().write_all(out.as_bytes());
     Ok(())
+}
+
+type Job<T> = Option<std::thread::JoinHandle<(T, std::time::Duration)>>;
+
+/// Software probes that only read files or a socket, run beside the scan.
+struct Background {
+    de_version: Job<Option<String>>,
+    look: Job<desktop::Look>,
+    packages: Job<Vec<(&'static str, u64)>>,
+}
+
+fn job<T: Send + 'static>(on: bool, f: fn() -> T) -> Job<T> {
+    on.then(|| {
+        std::thread::spawn(move || {
+            let start = Instant::now();
+            (f(), start.elapsed())
+        })
+    })
+}
+
+impl Background {
+    fn start(has: &dyn Fn(&str) -> bool) -> Background {
+        Background {
+            de_version: job(has("de"), env::desktop_version),
+            look: job(
+                cfg!(unix)
+                    && ["theme", "icons", "font", "cursor", "wm_theme"]
+                        .iter()
+                        .any(|m| has(m)),
+                desktop::look,
+            ),
+            packages: job(has("packages"), packages::counts),
+        }
+    }
+
+    fn finish(self, info: &mut info::Info) {
+        fn take<T>(job: Job<T>, name: &str, info: &mut info::Info) -> Option<T> {
+            let (value, took) = job?.join().ok()?;
+            info.timings.push((name.into(), took));
+            Some(value)
+        }
+        info.desktop_version = take(self.de_version, "de version", info).flatten();
+        info.look = take(self.look, "theme, icons, font", info);
+        info.packages = take(self.packages, "packages", info).unwrap_or_default();
+    }
 }
 
 fn gen_config(path: Option<PathBuf>) -> Result<(), String> {

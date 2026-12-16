@@ -12,9 +12,14 @@ The goal is simple: be faster than everything else out there, report hardware
 precisely, and let you change every part of how it looks.
 
 It's early days. Right now it prints the usual set (OS, host, kernel, uptime,
-shell, desktop, terminal, CPU, GPU, memory, swap, disk, displays, battery)
-next to a pixel-art logo for your system, and every part of it can be changed
-from a config file.
+packages, shell, desktop, window manager, theme, icons, font, cursor, terminal,
+CPU, GPU, memory, swap, disk, displays, battery) next to a pixel-art logo for
+your system, and every part of it can be changed from a config file. Locale,
+local IP and the window manager theme are there too, off by default.
+
+Nothing is read by running other programs: package counts come straight from
+the package databases (and are cached until they change), GTK and GNOME
+settings from dconf, and anything slow runs alongside the hardware scan.
 
 ## Building
 

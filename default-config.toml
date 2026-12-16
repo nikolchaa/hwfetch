@@ -16,10 +16,12 @@
 # give a [module.<name>] table with a format becomes a line of your own.
 modules = [
     "title", "underline",
-    "os", "host", "kernel", "uptime", "shell", "de", "terminal",
+    "os", "host", "kernel", "uptime", "packages", "shell",
+    "de", "wm", "theme", "icons", "font", "cursor", "terminal",
     "cpu", "gpu", "memory", "swap", "disk", "display", "battery",
     "break", "palette",
 ]
+# Also available: "wm_theme", "locale", "local_ip".
 
 [general]
 separator = ": "
@@ -65,6 +67,11 @@ label = "Uptime"
 format = "{pretty}"
 # also: {days} {hours} {minutes} {seconds}
 
+[module.packages]
+label = "Packages"
+format = "{pretty}"
+# also: {total}, and one per manager: {rpm} {dpkg} {pacman} {flatpak} {snap} ...
+
 [module.shell]
 label = "Shell"
 format = "{name}[ {version}]"
@@ -72,6 +79,30 @@ format = "{name}[ {version}]"
 [module.de]
 label = "DE"
 format = "{name}[ {version}][ ({session})]"
+
+[module.wm]
+label = "WM"
+format = "{name}[ ({session})]"
+
+[module.wm_theme]
+label = "WM Theme"
+format = "{name}"
+
+[module.theme]
+label = "Theme"
+format = '{name}[ \[{toolkit}\]]'
+
+[module.icons]
+label = "Icons"
+format = "{name}"
+
+[module.font]
+label = "Font"
+format = "{name}[ ({size}pt)]"
+
+[module.cursor]
+label = "Cursor"
+format = "{name}[ ({size}px)]"
 
 [module.terminal]
 label = "Terminal"
@@ -104,13 +135,21 @@ mounts = ["/", "C:\\"]    # or ["*"] for every volume
 
 [module.display]
 label = "Display[ ({name})]"
-format = "{width}x{height}[ @ {refresh} Hz][ in {inches}\"]"
+format = '{width}x{height}[ @ {refresh} Hz][ in {inches}"][ \[{kind}\]]'
 # also: {vendor} {scale}
 
 [module.battery]
 label = "Battery[ ({model})]"
 format = '{percent}%[ \[{state}\]]'
 # also: {vendor} {health} {cycles}
+
+[module.locale]
+label = "Locale"
+format = "{name}"
+
+[module.local_ip]
+label = "Local IP[ ({interface})]"
+format = "{ip}[/{prefix}]"
 
 [module.palette]
 symbol = "   "

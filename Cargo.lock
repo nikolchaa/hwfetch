@@ -236,6 +236,7 @@ dependencies = [
  "hwinfo-core",
  "lexopt",
  "libc",
+ "memchr",
  "serde",
  "toml",
  "unicode-width",

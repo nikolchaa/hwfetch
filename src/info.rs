@@ -22,6 +22,11 @@ pub struct Info {
     pub desktop: Option<String>,
     pub session: Option<String>,
     pub desktop_version: Option<String>,
+    pub wm: Option<String>,
+    pub look: Option<crate::desktop::Look>,
+    pub packages: Vec<(&'static str, u64)>,
+    pub locale: Option<String>,
+    pub local_ip: Option<env::LocalIp>,
     pub terminal: Option<String>,
     pub timings: Vec<(String, Duration)>,
 }
@@ -103,19 +108,30 @@ fn merge(info: &mut Info, scan: SystemInfo) {
     }
 }
 
-pub fn software(info: &mut Info, shell: bool, desktop: bool, terminal: bool) {
+pub fn software(info: &mut Info, has: &dyn Fn(&str) -> bool) {
     let mut time = |name: &str, run: &mut dyn FnMut(&mut Info)| {
         let start = Instant::now();
         run(info);
         info.timings.push((name.into(), start.elapsed()));
     };
-    if shell {
+    if has("shell") {
         time("shell", &mut |i| i.shell = env::shell());
     }
-    if desktop {
+    if has("de") || has("wm") {
         time("de", &mut |i| (i.desktop, i.session) = env::desktop());
     }
-    if terminal {
+    if cfg!(unix) && has("wm") {
+        time("wm", &mut |i| i.wm = crate::desktop::wm());
+    }
+    if has("terminal") {
         time("terminal", &mut |i| i.terminal = env::terminal());
+    }
+    if has("locale") {
+        info.locale = env::locale();
+    }
+    if has("local_ip") {
+        let start = Instant::now();
+        info.local_ip = env::local_ip();
+        info.timings.push(("local ip".into(), start.elapsed()));
     }
 }

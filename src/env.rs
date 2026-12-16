@@ -221,6 +221,66 @@ fn pretty_terminal(comm: &str) -> String {
     .to_string()
 }
 
+pub fn locale() -> Option<String> {
+    ["LC_ALL", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+}
+
+pub struct LocalIp {
+    pub interface: String,
+    pub address: String,
+    pub prefix: u32,
+}
+
+/// The first IPv4 address on an interface that is up and not loopback.
+#[cfg(unix)]
+pub fn local_ip() -> Option<LocalIp> {
+    unsafe {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut list) != 0 {
+            return None;
+        }
+        let mut found = None;
+        let mut cur = list;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            cur = ifa.ifa_next;
+            let flags = ifa.ifa_flags as i32;
+            if ifa.ifa_addr.is_null()
+                || (*ifa.ifa_addr).sa_family as i32 != libc::AF_INET
+                || flags & libc::IFF_UP == 0
+                || flags & libc::IFF_LOOPBACK != 0
+            {
+                continue;
+            }
+            let addr = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+            let ip = std::net::Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
+            let prefix = if ifa.ifa_netmask.is_null() {
+                32
+            } else {
+                let mask = &*(ifa.ifa_netmask as *const libc::sockaddr_in);
+                u32::from_be(mask.sin_addr.s_addr).count_ones()
+            };
+            found = Some(LocalIp {
+                interface: std::ffi::CStr::from_ptr(ifa.ifa_name)
+                    .to_string_lossy()
+                    .into_owned(),
+                address: ip.to_string(),
+                prefix,
+            });
+            break;
+        }
+        libc::freeifaddrs(list);
+        found
+    }
+}
+
+#[cfg(not(unix))]
+pub fn local_ip() -> Option<LocalIp> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_version;
