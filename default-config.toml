@@ -71,7 +71,7 @@ format = "{name}[ {version}]"
 
 [module.de]
 label = "DE"
-format = "{name}[ ({session})]"
+format = "{name}[ {version}][ ({session})]"
 
 [module.terminal]
 label = "Terminal"

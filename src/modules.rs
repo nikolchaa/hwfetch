@@ -150,6 +150,7 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
             (Some(d), s) => {
                 let mut v = vec![("name", d.clone())];
                 opt(&mut v, "session", s.as_ref());
+                opt(&mut v, "version", info.desktop_version.as_ref());
                 out.push(v);
             }
             (None, Some(s)) => out.push(vec![("name", s.clone())]),

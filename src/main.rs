@@ -1,4 +1,6 @@
 mod config;
+#[cfg(unix)]
+mod dbus;
 mod env;
 mod format;
 mod info;
@@ -133,10 +135,20 @@ fn run() -> Result<(), String> {
 
     let setup = start.elapsed();
     let mark = Instant::now();
+    let has = |m: &str| cfg.modules.iter().any(|x| x == m);
+    let de_version = has("de").then(|| {
+        std::thread::spawn(|| {
+            let start = Instant::now();
+            (env::desktop_version(), start.elapsed())
+        })
+    });
     let mut info = info::gather(&sections, args.stat);
     let scan_wall = mark.elapsed();
-    let has = |m: &str| cfg.modules.iter().any(|x| x == m);
     info::software(&mut info, has("shell"), has("de"), has("terminal"));
+    if let Some((version, took)) = de_version.and_then(|h| h.join().ok()) {
+        info.desktop_version = version;
+        info.timings.push(("de version".into(), took));
+    }
 
     let mark = Instant::now();
     let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir.as_deref())?;

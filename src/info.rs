@@ -21,6 +21,7 @@ pub struct Info {
     pub shell: Option<env::Shell>,
     pub desktop: Option<String>,
     pub session: Option<String>,
+    pub desktop_version: Option<String>,
     pub terminal: Option<String>,
     pub timings: Vec<(String, Duration)>,
 }

@@ -120,6 +120,39 @@ pub fn desktop() -> (Option<String>, Option<String>) {
     (desktop, session)
 }
 
+/// GNOME's full version is only on the session bus; Plasma writes its version
+/// into the session file. Run off the main thread, next to the hardware scan.
+#[cfg(unix)]
+pub fn desktop_version() -> Option<String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let desktop = desktop.rsplit(':').next().unwrap_or_default();
+    match desktop {
+        "GNOME" => crate::dbus::string_property(
+            "org.gnome.Shell",
+            "/org/gnome/Shell",
+            "org.gnome.Shell",
+            "ShellVersion",
+        ),
+        "KDE" => [
+            "/usr/share/wayland-sessions/plasma.desktop",
+            "/usr/share/xsessions/plasma.desktop",
+        ]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .and_then(|text| {
+            text.lines()
+                .find_map(|l| l.strip_prefix("X-KDE-PluginInfo-Version="))
+                .map(|v| v.trim().to_string())
+        }),
+        _ => None,
+    }
+}
+
+#[cfg(not(unix))]
+pub fn desktop_version() -> Option<String> {
+    None
+}
+
 pub fn terminal() -> Option<String> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
 
