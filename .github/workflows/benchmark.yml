@@ -62,7 +62,12 @@ jobs:
       - name: Install the other tools
         run: |
           cargo install --locked macchina || echo "macchina doesn't build here"
-          curl -fsSL -o "$RUNNER_TEMP/neofetch" https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch
+          case "$RUNNER_OS" in
+            Linux | macOS)
+              # It reads Windows through wmic, which current Windows no longer has.
+              curl -fsSL -o "$RUNNER_TEMP/neofetch" https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch
+              ;;
+          esac
           case "$RUNNER_OS" in
             Linux)
               sudo apt-get install -yq libxcb1-dev libxcb-randr0-dev
@@ -79,7 +84,7 @@ jobs:
           candidates=(
             fastfetch "fastfetch"
             macchina "macchina"
-            neofetch "bash $RUNNER_TEMP/neofetch"
+            "neofetch (Linux, macOS)" "bash $RUNNER_TEMP/neofetch"
             "rustfetch (Linux only)" "rustfetch"
             "winfetch (Windows only)" "pwsh -NoProfile -File $RUNNER_TEMP/winfetch.ps1"
           )
