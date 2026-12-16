@@ -257,12 +257,52 @@ pub fn user_logos(dir: Option<&Path>) -> Vec<Logo> {
 fn distro_ids(os: Option<&Os>) -> Vec<String> {
     match os {
         Some(os) if os.family == "linux" => {
-            let mut ids: Vec<String> = os.distribution_id.iter().cloned().collect();
+            let mut ids: Vec<String> = ubuntu_flavour(os)
+                .map(|(id, _)| id.to_string())
+                .into_iter()
+                .collect();
+            ids.extend(os.distribution_id.iter().cloned());
             ids.extend(id_like());
             ids
         }
         _ => Vec::new(),
     }
+}
+
+/// Ubuntu's flavours: logo, name, and the metapackage that installs it.
+const FLAVOURS: &[(&str, &str, &str)] = &[
+    ("kubuntu", "Kubuntu", "kubuntu-desktop"),
+    ("xubuntu", "Xubuntu", "xubuntu-desktop"),
+    ("lubuntu", "Lubuntu", "lubuntu-desktop"),
+    ("ubuntu", "Ubuntu MATE", "ubuntu-mate-desktop"),
+    ("ubuntu", "Ubuntu Budgie", "ubuntu-budgie-desktop"),
+    ("ubuntu", "Ubuntu Studio", "ubuntustudio-desktop"),
+    ("ubuntu", "Ubuntu Unity", "ubuntu-unity-desktop"),
+    ("ubuntu", "Ubuntu Cinnamon", "ubuntucinnamon-desktop"),
+    ("ubuntu", "Edubuntu", "edubuntu-desktop"),
+    ("ubuntu", "Ubuntu Kylin", "ubuntukylin-desktop"),
+];
+
+/// Every flavour ships Ubuntu's os-release; the installer's record of the ISO
+/// and the flavour's metapackage tell them apart.
+pub fn ubuntu_flavour(os: &Os) -> Option<(&'static str, &'static str)> {
+    if os.distribution_id.as_deref() != Some("ubuntu") {
+        return None;
+    }
+    let media = std::fs::read_to_string("/var/log/installer/media-info").unwrap_or_default();
+    flavour(&media, |package| {
+        Path::new("/var/lib/dpkg/info")
+            .join(format!("{package}.list"))
+            .exists()
+    })
+}
+
+fn flavour(media: &str, installed: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    FLAVOURS
+        .iter()
+        .find(|f| media.starts_with(&format!("{} ", f.1)))
+        .or_else(|| FLAVOURS.iter().find(|f| installed(f.2)))
+        .map(|f| (f.0, f.1))
 }
 
 /// Picks the built-in logo for the running system.
@@ -273,10 +313,9 @@ pub fn detect(os: Option<&Os>) -> &'static str {
         "macos" | "ios" => "macos",
         "android" => "android",
         "freebsd" => "freebsd",
-        "linux" => os
-            .distribution_id
-            .as_deref()
-            .and_then(by_id)
+        "linux" => ubuntu_flavour(os)
+            .map(|(id, _)| id)
+            .or_else(|| os.distribution_id.as_deref().and_then(by_id))
             .or_else(|| id_like().iter().find_map(|id| by_id(id)))
             .unwrap_or("linux"),
         _ => "hwfetch",
@@ -384,6 +423,20 @@ pub fn terminal_columns() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ubuntu_flavours_come_from_the_install_then_the_packages() {
+        let none = |_: &str| false;
+        let media = "Xubuntu 24.04 LTS \"Noble Numbat\" - Release amd64";
+        assert_eq!(flavour(media, none), Some(("xubuntu", "Xubuntu")));
+        assert_eq!(
+            flavour("Ubuntu MATE 24.04 LTS", none),
+            Some(("ubuntu", "Ubuntu MATE"))
+        );
+        assert_eq!(flavour("Ubuntu 24.04 LTS", none), None);
+        let kubuntu = |p: &str| p == "kubuntu-desktop";
+        assert_eq!(flavour("", kubuntu), Some(("kubuntu", "Kubuntu")));
+    }
 
     #[test]
     fn builtin_logos_parse() {

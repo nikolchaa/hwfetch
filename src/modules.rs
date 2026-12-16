@@ -130,8 +130,12 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
         ]),
         "os" => {
             if let Some(os) = &info.os {
+                let name = match crate::logo::ubuntu_flavour(os) {
+                    Some((_, flavour)) => os.name.replacen("Ubuntu", flavour, 1),
+                    None => os.name.clone(),
+                };
                 let mut v = vec![
-                    ("name", os.name.clone()),
+                    ("name", name),
                     ("version", os.version.clone()),
                     ("arch", os.architecture.clone()),
                 ];
