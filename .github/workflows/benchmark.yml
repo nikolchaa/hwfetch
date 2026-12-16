@@ -1,0 +1,71 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per command
+        default: "300"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build hwfetch
+        run: cargo build --release --locked
+
+      - name: Install the others
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq hyperfine
+          gh release download -R fastfetch-cli/fastfetch -p 'fastfetch-linux-amd64.deb' -D /tmp
+          sudo apt-get install -yq /tmp/fastfetch-linux-amd64.deb
+          cargo install --locked macchina
+          cargo install --locked rustfetch
+
+      - name: Run
+        run: |
+          hw=target/release/hwfetch
+          same="Title:Separator:OS:Host:Kernel:Uptime:Shell:DE:Terminal:CPU:GPU:Memory:Swap:Disk:Display:Battery"
+          hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
+            --export-markdown defaults.md --export-json defaults.json \
+            -n hwfetch "$hw" -n fastfetch fastfetch -n macchina macchina -n rustfetch rustfetch
+          hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
+            --export-markdown same.md --export-json same.json \
+            -n hwfetch "$hw --logo none" -n fastfetch "fastfetch --logo none -s $same"
+
+      - name: Summary
+        run: |
+          {
+            echo "## Defaults"
+            echo "Each tool as it ships, logo included."
+            echo
+            cat defaults.md
+            echo
+            echo "## Same fields, no logo"
+            echo
+            cat same.md
+            echo
+            echo "## Setup"
+            echo
+            echo "- Runner CPU: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo "- $(target/release/hwfetch --version)"
+            echo "- $(fastfetch --version | head -1)"
+            echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')"
+            echo
+            echo "Shared runners are noisy. Compare tools within one run, not across runs."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyperfine
+          path: "*.json"
