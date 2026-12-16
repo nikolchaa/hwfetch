@@ -246,9 +246,9 @@ dependencies = [
 
 [[package]]
 name = "hwinfo-core"
-version = "1.1.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc055a9e8447b793c211426d98f58d01c09315f776ec30f697e307072472a61a"
+checksum = "e36bced82c0f59f4168d6db22034a067020a1ad55fcd88c8a3228b63d8993382"
 dependencies = [
  "dispatch2",
  "jni",
