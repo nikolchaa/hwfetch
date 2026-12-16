@@ -299,79 +299,50 @@ pub fn local_ip() -> Option<LocalIp> {
     }
 }
 
-/// The first IPv4 address on an adapter that is up, preferring one with a
-/// gateway, so a virtual switch does not win over the real connection.
+/// The IPv4 address of the interface Windows would route to the internet
+/// through. Listing every adapter with `GetAdaptersAddresses` takes several
+/// milliseconds; these three lookups touch only that interface.
 #[cfg(windows)]
 pub fn local_ip() -> Option<LocalIp> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
-        GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+        GetBestInterface, GetIfEntry2, GetIpAddrTable, MIB_IF_ROW2, MIB_IPADDRROW_XP,
+        MIB_IPADDRTABLE,
     };
-    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
 
-    const LOOPBACK: u32 = 24;
-    const BUFFER_OVERFLOW: u32 = 111;
-    let flags = GAA_FLAG_SKIP_ANYCAST
-        | GAA_FLAG_SKIP_MULTICAST
-        | GAA_FLAG_SKIP_DNS_SERVER
-        | GAA_FLAG_INCLUDE_GATEWAYS;
-    let mut size = 16 * 1024u32;
-    let mut buffer: Vec<u64>;
-    loop {
-        buffer = vec![0; size as usize / 8 + 1];
-        let status = unsafe {
-            GetAdaptersAddresses(
-                u32::from(AF_INET),
-                flags,
-                std::ptr::null(),
-                buffer.as_mut_ptr().cast(),
-                &mut size,
-            )
-        };
-        match status {
-            0 => break,
-            BUFFER_OVERFLOW => continue,
-            _ => return None,
-        }
-    }
+    let mut index = 0u32;
+    let route = u32::from_ne_bytes([1, 1, 1, 1]);
+    unsafe { GetBestInterface(route, &mut index) };
 
-    let mut found: Vec<(bool, LocalIp)> = Vec::new();
-    let mut adapter = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
-    while let Some(a) = unsafe { adapter.as_ref() } {
-        adapter = a.Next;
-        if a.OperStatus != IfOperStatusUp || a.IfType == LOOPBACK {
-            continue;
-        }
-        let Some(unicast) = (unsafe { a.FirstUnicastAddress.as_ref() }) else {
-            continue;
-        };
-        let Some(addr) = (unsafe { (unicast.Address.lpSockaddr as *const SOCKADDR_IN).as_ref() })
-        else {
-            continue;
-        };
-        if addr.sin_family != AF_INET {
-            continue;
-        }
-        let ip = std::net::Ipv4Addr::from(u32::from_be(unsafe { addr.sin_addr.S_un.S_addr }));
-        let name = unsafe {
-            let mut len = 0;
-            while *a.FriendlyName.add(len) != 0 {
-                len += 1;
-            }
-            String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, len))
-        };
-        found.push((
-            !a.FirstGatewayAddress.is_null(),
-            LocalIp {
-                interface: name,
-                address: ip.to_string(),
-                prefix: u32::from(unicast.OnLinkPrefixLength),
-            },
-        ));
+    let mut size = 0u32;
+    unsafe { GetIpAddrTable(std::ptr::null_mut(), &mut size, 0) };
+    let mut buffer = vec![0u64; size as usize / 8 + 1];
+    let table = buffer.as_mut_ptr().cast::<MIB_IPADDRTABLE>();
+    if size == 0 || unsafe { GetIpAddrTable(table, &mut size, 0) } != 0 {
+        return None;
     }
-    let first_routed = found.iter().position(|(routed, _)| *routed).unwrap_or(0);
-    (!found.is_empty()).then(|| found.swap_remove(first_routed).1)
+    let rows = unsafe {
+        std::slice::from_raw_parts((*table).table.as_ptr(), (*table).dwNumEntries as usize)
+    };
+    let usable = |r: &&MIB_IPADDRROW_XP| r.dwAddr != 0 && r.dwAddr.to_ne_bytes()[0] != 127;
+    let row = rows
+        .iter()
+        .filter(usable)
+        .find(|r| r.dwIndex == index)
+        .or_else(|| rows.iter().find(usable))?;
+
+    let mut entry: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
+    entry.InterfaceIndex = row.dwIndex;
+    let interface = if unsafe { GetIfEntry2(&mut entry) } == 0 {
+        let len = entry.Alias.iter().position(|&c| c == 0).unwrap_or(0);
+        String::from_utf16_lossy(&entry.Alias[..len])
+    } else {
+        String::new()
+    };
+    Some(LocalIp {
+        interface,
+        address: std::net::Ipv4Addr::from(row.dwAddr.to_ne_bytes()).to_string(),
+        prefix: row.dwMask.count_ones(),
+    })
 }
 
 #[cfg(not(any(unix, windows)))]

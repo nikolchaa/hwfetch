@@ -122,9 +122,4 @@ pub fn software(info: &mut Info, has: &dyn Fn(&str) -> bool) {
     if has("locale") {
         info.locale = env::locale();
     }
-    if has("local_ip") {
-        let start = Instant::now();
-        info.local_ip = env::local_ip();
-        info.timings.push(("local ip".into(), start.elapsed()));
-    }
 }

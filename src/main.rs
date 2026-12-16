@@ -272,6 +272,7 @@ struct Background {
     de_version: Job<Option<String>>,
     look: Job<desktop::Look>,
     packages: Job<Vec<(&'static str, u64)>>,
+    local_ip: Job<Option<env::LocalIp>>,
     slow: Vec<SlowJob>,
 }
 
@@ -309,6 +310,7 @@ impl Background {
                 desktop::look,
             ),
             packages: job(has("packages"), packages::counts),
+            local_ip: job(has("local_ip"), env::local_ip),
         }
     }
 
@@ -321,6 +323,7 @@ impl Background {
         info.desktop_version = take(self.de_version, "de version", info).flatten();
         info.look = take(self.look, "theme, icons, font", info);
         info.packages = take(self.packages, "packages", info).unwrap_or_default();
+        info.local_ip = take(self.local_ip, "local ip", info).flatten();
         for (name, handle) in self.slow {
             if let Ok((lines, took)) = handle.join() {
                 info.timings.push((name.into(), took));
