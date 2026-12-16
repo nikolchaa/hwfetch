@@ -16,7 +16,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -55,9 +55,19 @@ jobs:
             echo
             cat same.md
             echo
+            echo "## Where hwfetch spends its time"
+            echo
+            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run in parallel, so they overlap."
+            echo
+            for i in 1 2 3; do
+              echo '```'
+              target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p'
+              echo '```'
+            done
+            echo
             echo "## Setup"
             echo
-            echo "- Runner CPU: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo "- Runner CPU: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads"
             echo "- $(target/release/hwfetch --version)"
             echo "- $(fastfetch --version | head -1)"
             echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')"
@@ -65,7 +75,7 @@ jobs:
             echo "Shared runners are noisy. Compare tools within one run, not across runs."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hyperfine
           path: "*.json"
