@@ -86,7 +86,8 @@ jobs:
             macchina "macchina"
             "neofetch (Linux, macOS)" "bash $RUNNER_TEMP/neofetch"
             "rustfetch (Linux only)" "rustfetch"
-            "winfetch (Windows only)" "pwsh -NoProfile -File $RUNNER_TEMP/winfetch.ps1"
+            # hyperfine reads backslashes as escapes.
+            "winfetch (Windows only)" "pwsh -NoProfile -File ${RUNNER_TEMP//\\//}/winfetch.ps1"
           )
           others=()
           for ((i = 0; i < ${#candidates[@]}; i += 2)); do
