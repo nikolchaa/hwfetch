@@ -1,0 +1,17 @@
+# fish completion for hwfetch
+
+complete -c hwfetch -s c -l config -r -F -d 'Read this config instead of the default one'
+complete -c hwfetch -s l -l logo -x -a 'auto none (hwfetch --list-logos 2>/dev/null)' -d 'Use this logo'
+complete -c hwfetch -l logos -d 'Show every available logo'
+complete -c hwfetch -l list-logos -d 'Print the logo names'
+complete -c hwfetch -l list-modules -d 'Print the module names'
+complete -c hwfetch -s s -l modules -x -a '(__fish_append , (hwfetch --list-modules 2>/dev/null))' -d 'Show only these modules'
+complete -c hwfetch -l json -d 'Print the values as JSON'
+complete -c hwfetch -l doctor -d 'Explain what was found and why'
+complete -c hwfetch -l color -x -a 'auto always never' -d 'When to use colour'
+complete -c hwfetch -l stat -d 'Show how long each part took'
+complete -c hwfetch -l watch -x -d 'Redraw every few seconds'
+complete -c hwfetch -l print-config -d 'Print the default config'
+complete -c hwfetch -l gen-config -d 'Write the default config'
+complete -c hwfetch -s h -l help -d 'Print help'
+complete -c hwfetch -s V -l version -d 'Print the version'

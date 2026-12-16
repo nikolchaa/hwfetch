@@ -1,0 +1,30 @@
+#compdef hwfetch
+
+_hwfetch_logos() {
+    local -a logos
+    logos=(auto none ${(f)"$(hwfetch --list-logos 2>/dev/null)"})
+    _describe 'logo' logos
+}
+
+_hwfetch_modules() {
+    local -a modules
+    modules=(${(f)"$(hwfetch --list-modules 2>/dev/null)"})
+    _values -s , 'module' $modules
+}
+
+_arguments \
+    '(-c --config)'{-c,--config}'[read this config instead of the default one]:config file:_files' \
+    '(-l --logo)'{-l,--logo}'[use this logo]:logo:_hwfetch_logos' \
+    '--logos[show every available logo]' \
+    '--list-logos[print the logo names]' \
+    '--list-modules[print the module names]' \
+    '(-s --modules)'{-s,--modules}'[show only these modules]:modules:_hwfetch_modules' \
+    '--json[print the values as JSON]' \
+    '--doctor[explain what was found and why]' \
+    '--color[when to use colour]:when:(auto always never)' \
+    '--stat[show how long each part took]' \
+    '--watch[redraw every few seconds]:seconds:' \
+    '--print-config[print the default config]' \
+    '--gen-config[write the default config]' \
+    '(- *)'{-h,--help}'[print help]' \
+    '(- *)'{-V,--version}'[print the version]'

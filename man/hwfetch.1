@@ -1,0 +1,97 @@
+.TH HWFETCH 1 "December 2026" "hwfetch 0.1.0" "User Commands"
+.SH NAME
+hwfetch \- show system and hardware information next to a logo
+.SH SYNOPSIS
+.B hwfetch
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B hwfetch
+prints a summary of the running system (OS, host, kernel, packages, desktop,
+CPU, GPU, memory, disks, displays and more) beside a pixel-art logo of the
+distribution. Every line, colour, label and the logo can be changed in a
+config file.
+.PP
+Only the modules listed in the config are read, and anything that waits on a
+file, socket or second sample runs alongside the hardware scan.
+.SH OPTIONS
+.TP
+.BR \-c ", " \-\-config " " \fIpath\fR
+Read this config instead of the default one.
+.TP
+.BR \-l ", " \-\-logo " " \fIname\fR
+Use this logo: a built-in name, a name from the user's logo folder, a file
+path, or \fBnone\fR.
+.TP
+.B \-\-logos
+Show every available logo and exit.
+.TP
+.B \-\-list\-logos
+Print the logo names, one per line.
+.TP
+.B \-\-list\-modules
+Print the module names, one per line.
+.TP
+.BR \-s ", " \-\-modules " " \fIlist\fR
+Show only these modules, separated by commas or colons, for example
+\fBcpu,gpu,memory\fR.
+.TP
+.B \-\-json
+Print every line's label, text and placeholder values as JSON.
+.TP
+.B \-\-doctor
+Explain which config and logo were used, which modules found nothing and
+why, and what the hardware scan warned about.
+.TP
+.BR \-\-color " " \fIwhen\fR
+\fBauto\fR, \fBalways\fR or \fBnever\fR. \fBNO_COLOR\fR is honoured.
+.TP
+.B \-\-stat
+Show how long each part of the run took.
+.TP
+.BR \-\-watch " " \fIseconds\fR
+Redraw every few seconds until interrupted.
+.TP
+.B \-\-print\-config
+Print the default config, with every option and placeholder.
+.TP
+.B \-\-gen\-config
+Write the default config to the config path.
+.TP
+.BR \-h ", " \-\-help
+Print a short help.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH FILES
+.TP
+.I ~/.config/hwfetch/config.toml
+The config. Keys that are left out keep their defaults. On Windows it is
+\fI%APPDATA%\\hwfetch\\config.toml\fR.
+.TP
+.I ~/.config/hwfetch/logos/
+Logos of your own, one text file each: a \fBcolors:\fR line, an optional
+\fBmatch:\fR line of os-release IDs, and a grid where \fB.\fR is empty and
+\fB1\fR-\fB9\fR pick a colour.
+.TP
+.I ~/.cache/hwfetch/
+Cached shell versions and package counts, refreshed when their source
+changes.
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+Turns colour off.
+.TP
+.B XDG_CONFIG_HOME
+Where the config and logo folder are looked for.
+.SH EXAMPLES
+.TP
+.B hwfetch \-s os,cpu,gpu,memory \-\-logo none
+Four lines of text.
+.TP
+.B hwfetch \-\-json | jq '.[] | select(.module == "gpu") | .values.model'
+The GPU's name, for a script.
+.SH SEE ALSO
+.BR fastfetch (1),
+.BR neofetch (1)
+.SH BUGS
+https://github.com/nikolchaa/hwfetch/issues
