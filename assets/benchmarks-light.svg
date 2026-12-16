@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="682" viewBox="0 0 860 682" xml:space="preserve">
+<rect x="1" y="1" width="858" height="240" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="25" y="35" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="16" font-weight="650" fill="#1f2328">Linux</text>
+<text x="835" y="35" text-anchor="end" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="12.5" fill="#59636e">lower is better</text>
+<text x="25" y="79" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="650" fill="#1f2328">hwfetch</text>
+<rect x="215" y="66" width="30.1" height="18" rx="4" fill="#f067d8"/>
+<text x="255.1" y="79" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="650" fill="#1f2328">2.2 ms</text>
+<text x="25" y="113" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">rustfetch (Linux only)</text>
+<rect x="215" y="100" width="52.6" height="18" rx="4" fill="#c8ced6"/>
+<text x="277.6" y="113" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">3.8 ms</text>
+<text x="25" y="147" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">fastfetch</text>
+<rect x="215" y="134" width="150.4" height="18" rx="4" fill="#c8ced6"/>
+<text x="375.4" y="147" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">10.9 ms</text>
+<text x="25" y="181" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">macchina</text>
+<rect x="215" y="168" width="415.4" height="18" rx="4" fill="#c8ced6"/>
+<text x="640.4" y="181" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">30.0 ms</text>
+<text x="25" y="215" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">neofetch (Linux, macOS)</text>
+<rect x="215" y="202" width="540.0" height="18" rx="4" fill="#c8ced6"/>
+<path d="M549.8 224l6 -26M556.8 224l6 -26" stroke="#f6f8fa" stroke-width="3"/>
+<text x="765.0" y="215" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">136 ms</text>
+<rect x="1" y="255" width="858" height="206" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="25" y="289" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="16" font-weight="650" fill="#1f2328">macOS</text>
+<text x="835" y="289" text-anchor="end" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="12.5" fill="#59636e">lower is better</text>
+<text x="25" y="333" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="650" fill="#1f2328">hwfetch</text>
+<rect x="215" y="320" width="160.6" height="18" rx="4" fill="#f067d8"/>
+<text x="385.6" y="333" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="650" fill="#1f2328">18.2 ms</text>
+<text x="25" y="367" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">macchina</text>
+<rect x="215" y="354" width="248.9" height="18" rx="4" fill="#c8ced6"/>
+<text x="473.9" y="367" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">28.2 ms</text>
+<text x="25" y="401" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">fastfetch</text>
+<rect x="215" y="388" width="415.4" height="18" rx="4" fill="#c8ced6"/>
+<text x="640.4" y="401" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">47.1 ms</text>
+<text x="25" y="435" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">neofetch (Linux, macOS)</text>
+<rect x="215" y="422" width="540.0" height="18" rx="4" fill="#c8ced6"/>
+<path d="M549.8 444l6 -26M556.8 444l6 -26" stroke="#f6f8fa" stroke-width="3"/>
+<text x="765.0" y="435" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">932 ms</text>
+<rect x="1" y="475" width="858" height="206" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="25" y="509" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="16" font-weight="650" fill="#1f2328">Windows</text>
+<text x="835" y="509" text-anchor="end" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="12.5" fill="#59636e">lower is better</text>
+<text x="25" y="553" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="650" fill="#1f2328">hwfetch</text>
+<rect x="215" y="540" width="183.4" height="18" rx="4" fill="#f067d8"/>
+<text x="408.4" y="553" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="650" fill="#1f2328">12.9 ms</text>
+<text x="25" y="587" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">fastfetch</text>
+<rect x="215" y="574" width="251.6" height="18" rx="4" fill="#c8ced6"/>
+<text x="476.6" y="587" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">17.6 ms</text>
+<text x="25" y="621" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">macchina</text>
+<rect x="215" y="608" width="415.4" height="18" rx="4" fill="#c8ced6"/>
+<text x="640.4" y="621" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">29.1 ms</text>
+<text x="25" y="655" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="14" font-weight="400" fill="#59636e">winfetch (Windows only)</text>
+<rect x="215" y="642" width="540.0" height="18" rx="4" fill="#c8ced6"/>
+<path d="M549.8 664l6 -26M556.8 664l6 -26" stroke="#f6f8fa" stroke-width="3"/>
+<text x="765.0" y="655" font-family="Inter, Adwaita Sans, -apple-system, Segoe UI, Noto Sans, sans-serif" font-size="13.5" font-weight="400" fill="#59636e">2,098 ms</text>
+</svg>

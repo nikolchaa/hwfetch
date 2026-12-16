@@ -1,36 +1,66 @@
 <p align="center">
-  <img src="assets/logo-128.png" width="96" alt="hwfetch logo">
+  <img src="assets/cover.png" alt="hwfetch: system info at the speed of a keypress">
 </p>
 
-# hwfetch
+<p align="center">
+  A system fetch for Linux, macOS and Windows that is faster than the rest,<br>
+  precise about your hardware, and yours to restyle down to the last colour.
+</p>
 
-A system fetch tool in the spirit of neofetch and fastfetch, built on
-[hwinfo-core](https://crates.io/crates/hwinfo-core), the engine behind
-[tauri-plugin-hwinfo](https://github.com/nikolchaa/tauri-plugin-hwinfo).
+<p align="center">
+  <a href="#-speed">Speed</a> ·
+  <a href="#-install">Install</a> ·
+  <a href="#-usage">Usage</a> ·
+  <a href="#-modules">Modules</a> ·
+  <a href="#-configuration">Configuration</a> ·
+  <a href="#-logos">Logos</a>
+</p>
 
-The goal is simple: be faster than everything else out there, report hardware
-precisely, and let you change every part of how it looks.
+## ⚡ Speed
 
-Out of the box it shows the same lines as fastfetch (OS, host, kernel, uptime,
-packages, shell, displays, desktop, window manager and its theme, GTK/Qt theme,
-icons, font, cursor, terminal and its font, CPU, GPU, memory, swap, disk,
-local IP, battery, power adapter, locale) next to a pixel-art logo for your system, and
-every part of it can be changed from a config file.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmarks-dark.svg">
+  <img src="assets/benchmarks-light.svg" alt="Benchmarks: hwfetch takes 2.2 ms on Linux, 18.2 ms on macOS and 12.9 ms on Windows, ahead of fastfetch, macchina, neofetch, rustfetch and winfetch">
+</picture>
 
-Nothing is read by running other programs: package counts come straight from
-the package databases (and are cached until they change), GTK and GNOME
-settings from dconf, and anything slow runs alongside the hardware scan.
+Every tool as it ships, logo and default lines included, timed with
+[hyperfine](https://github.com/sharkdp/hyperfine) over 300 runs on GitHub's
+hosted runners in December 2026. The tools that don't run everywhere say so:
+[rustfetch](https://github.com/lemuray/rustfetch) builds on Linux only,
+[neofetch](https://github.com/dylanaraps/neofetch) reads Windows through `wmic`,
+which current Windows no longer has, and
+[winfetch](https://github.com/lptstr/winfetch) is a PowerShell script for
+Windows.
 
-## Building
+Showing the same lines as fastfetch, without logos:
+
+| | hwfetch | fastfetch | |
+|---|---:|---:|---|
+| Linux | **2.2 ms** | 11.0 ms | 5.0× faster |
+| macOS | **13.2 ms** | 35.3 ms | 2.7× faster |
+| Windows | **11.5 ms** | 15.8 ms | 1.4× faster |
+
+hwfetch never runs another program to find something out. It reads `/proc`
+and `/sys`, the package databases and dconf on Linux, the I/O Registry on
+macOS, and the SMBIOS table, the registry and the kernel's graphics interface
+on Windows, all through [hwinfo-core](https://crates.io/crates/hwinfo-core),
+the engine behind
+[tauri-plugin-hwinfo](https://github.com/nikolchaa/tauri-plugin-hwinfo). Each
+part of the system is read on its own thread, and anything that would wait,
+like a network request, only runs when you ask for it. `hwfetch --stat` shows
+where the time went on your machine.
+
+The benchmark is a [workflow](.github/workflows/benchmark.yml) anyone can run
+from the Actions tab. Shared runners are noisy, so compare tools within one
+run rather than across runs.
+
+## 📦 Install
 
 ```sh
 cargo install --git https://github.com/nikolchaa/hwfetch
 ```
 
-Linux is where it's most at home today; macOS and Windows build and run, with
-fewer details for now.
-
-## Usage
+## 🚀 Usage
 
 ```sh
 hwfetch                         # the default set
@@ -41,7 +71,13 @@ hwfetch --stat                  # how long each part took
 hwfetch --watch 2               # redraw every two seconds
 ```
 
-## Modules
+Out of the box it shows the same lines as fastfetch: OS, host, kernel, uptime,
+packages, shell, displays, desktop, window manager and its theme, GTK/Qt theme,
+icons, font, cursor, terminal and its font, CPU, GPU, memory, swap, disk, local
+IP, battery, power adapter and locale. Package counts come straight from the
+package databases and are kept until they change.
+
+## 🧩 Modules
 
 `hwfetch --list-modules` prints them all. Besides the defaults there are:
 
@@ -57,7 +93,7 @@ hwfetch --watch 2               # redraw every two seconds
 A module that isn't listed costs nothing; the last three groups take real
 time when they are, which is why they're not on by default.
 
-## Configuration
+## 🎨 Configuration
 
 hwfetch reads `~/.config/hwfetch/config.toml` (`%APPDATA%\hwfetch\config.toml`
 on Windows). Every option has a default, so you only write what you want to
@@ -92,11 +128,14 @@ placeholder listed, and `hwfetch --print-config` prints it.
 - **Your own lines:** add a name to `modules` and give it a
   `[module.<name>]` table with a `label` and `format`.
 
+## 🖼️ Logos
 
 hwfetch draws its logos with half blocks, so every character cell holds two
 square pixels. The one for your system is picked from `/etc/os-release` (with
-`ID_LIKE` as a fallback), the Windows build number, or the platform. A Linux
-distro without its own logo gets Tux; anything else gets the hwfetch mark.
+`ID_LIKE` as a fallback), the Windows build number, or the platform. Kubuntu,
+Xubuntu and Lubuntu get their own, told apart from Ubuntu by the install they
+came from. A Linux distro without a logo of its own gets Tux; anything else
+gets the hwfetch mark.
 
 ```sh
 hwfetch --logos          # show all of them
@@ -106,7 +145,7 @@ hwfetch --logo none      # text only
 
 Each logo is a small text file in [`logos/`](logos): a `colors:` line, an
 optional `match:` line with os-release IDs, and a grid where `.` is empty and
-`1`-`9` pick a colour.
+`1`-`9` pick a colour. The first colour is also the accent for the labels.
 
 ```
 colors: #1793d1
@@ -132,11 +171,11 @@ text.
 
 Missing yours? PRs are welcome.
 
-## Shell completions and man page
+## 🐚 Shell completions and man page
 
 `completions/` has completions for bash, zsh and fish, and `man/hwfetch.1` is
 the manual page. Packages install them in the usual places.
 
-## License
+## 📄 License
 
 MIT
