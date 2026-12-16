@@ -6,6 +6,11 @@ on:
       runs:
         description: Runs per command
         default: "300"
+      os:
+        description: Which runners
+        type: choice
+        default: all
+        options: [all, ubuntu-latest, macos-latest, windows-latest]
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.os == 'all' && '["ubuntu-latest","macos-latest","windows-latest"]' || format('["{0}"]', inputs.os)) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -103,7 +108,9 @@ jobs:
             echo
             for i in 1 2 3; do
               echo '```'
-              target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p' | tee /dev/stderr
+              table="$(target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p')"
+              echo "$table"
+              echo "$table" >&2
               echo '```'
             done
             echo
