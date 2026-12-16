@@ -12,7 +12,14 @@ permissions:
 
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -23,29 +30,60 @@ jobs:
       - name: Build hwfetch
         run: cargo build --release --locked
 
-      - name: Install the others
+      - name: Install hyperfine and fastfetch (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq hyperfine
-          gh release download -R fastfetch-cli/fastfetch -p 'fastfetch-linux-amd64.deb' -D /tmp
-          sudo apt-get install -yq /tmp/fastfetch-linux-amd64.deb
-          cargo install --locked macchina
-          cargo install --locked rustfetch
+          gh release download -R fastfetch-cli/fastfetch -p 'fastfetch-linux-amd64.deb' -D "$RUNNER_TEMP"
+          sudo apt-get install -yq "$RUNNER_TEMP/fastfetch-linux-amd64.deb"
+
+      - name: Install hyperfine and fastfetch (macOS)
+        if: runner.os == 'macOS'
+        run: brew install hyperfine fastfetch
+
+      - name: Install hyperfine and fastfetch (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          gh release download -R sharkdp/hyperfine -p '*x86_64-pc-windows-msvc.zip' -D "$RUNNER_TEMP"
+          gh release download -R fastfetch-cli/fastfetch -p 'fastfetch-windows-amd64.zip' -D "$RUNNER_TEMP"
+          for z in "$RUNNER_TEMP"/*.zip; do unzip -q -o "$z" -d "$tools"; done
+          find "$tools" -name '*.exe' -exec dirname {} \; | sort -u | while read -r d; do
+            cygpath -w "$d" >> "$GITHUB_PATH"
+          done
+
+      - name: Install macchina and rustfetch
+        run: |
+          cargo install --locked macchina || echo "macchina doesn't build here"
+          cargo install --locked rustfetch || echo "rustfetch doesn't build here"
 
       - name: Run
         run: |
           hw=target/release/hwfetch
-          same="Title:Separator:OS:Host:Kernel:Uptime:Shell:DE:Terminal:CPU:GPU:Memory:Swap:Disk:Display:Battery"
+          others=()
+          for tool in fastfetch macchina rustfetch; do
+            command -v "$tool" >/dev/null && others+=(-n "$tool" "$tool")
+          done
           hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
             --export-markdown defaults.md --export-json defaults.json \
-            -n hwfetch "$hw" -n fastfetch fastfetch -n macchina macchina -n rustfetch rustfetch
+            -n hwfetch "$hw" "${others[@]}"
+          same="Title:Separator:OS:Host:Kernel:Uptime:Packages:Shell:Display:DE:WM:WMTheme:Theme:Icons:Font:Cursor:Terminal:TerminalFont:CPU:GPU:Memory:Swap:Disk:Battery:PowerAdapter:Locale"
           hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
             --export-markdown same.md --export-json same.json \
             -n hwfetch "$hw --logo none" -n fastfetch "fastfetch --logo none -s $same"
 
       - name: Summary
         run: |
+          case "$RUNNER_OS" in
+            Linux) cpu="$(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads" ;;
+            macOS) cpu="$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) threads" ;;
+            Windows) cpu="$(powershell -NoProfile -Command '(Get-CimInstance Win32_Processor).Name'), $NUMBER_OF_PROCESSORS threads" ;;
+          esac
           {
+            echo "# $RUNNER_OS"
+            echo
             echo "## Defaults"
             echo "Each tool as it ships, logo included."
             echo
@@ -57,7 +95,7 @@ jobs:
             echo
             echo "## Where hwfetch spends its time"
             echo
-            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run in parallel, so they overlap."
+            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run side by side on Linux, so they overlap there."
             echo
             for i in 1 2 3; do
               echo '```'
@@ -67,7 +105,7 @@ jobs:
             echo
             echo "## Setup"
             echo
-            echo "- Runner CPU: $(lscpu | sed -n 's/^Model name: *//p'), $(nproc) threads"
+            echo "- Runner CPU: $cpu"
             echo "- $(target/release/hwfetch --version)"
             echo "- $(fastfetch --version | head -1)"
             echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')"
@@ -77,5 +115,5 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: hyperfine
+          name: hyperfine-${{ runner.os }}
           path: "*.json"
