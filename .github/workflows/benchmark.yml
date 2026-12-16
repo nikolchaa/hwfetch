@@ -59,26 +59,43 @@ jobs:
             cygpath -w "$d" >> "$GITHUB_PATH"
           done
 
-      - name: Install macchina and rustfetch
+      - name: Install the other tools
         run: |
           cargo install --locked macchina || echo "macchina doesn't build here"
-          cargo install --locked rustfetch || echo "rustfetch doesn't build here"
+          curl -fsSL -o "$RUNNER_TEMP/neofetch" https://raw.githubusercontent.com/dylanaraps/neofetch/7.1.0/neofetch
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get install -yq libxcb1-dev libxcb-randr0-dev
+              cargo install --locked --git https://github.com/lemuray/rustfetch rustfetch || echo "rustfetch doesn't build here"
+              ;;
+            Windows)
+              curl -fsSL -o "$RUNNER_TEMP/winfetch.ps1" https://raw.githubusercontent.com/lptstr/winfetch/v2.5.1/winfetch.ps1
+              ;;
+          esac
 
       - name: Run
         run: |
           hw=target/release/hwfetch
+          candidates=(
+            fastfetch "fastfetch"
+            macchina "macchina"
+            neofetch "bash $RUNNER_TEMP/neofetch"
+            "rustfetch (Linux only)" "rustfetch"
+            "winfetch (Windows only)" "pwsh -NoProfile -File $RUNNER_TEMP/winfetch.ps1"
+          )
           others=()
-          for tool in fastfetch macchina rustfetch; do
-            if "$tool" > /dev/null 2>&1; then
-              others+=(-n "$tool" "$tool")
+          for ((i = 0; i < ${#candidates[@]}; i += 2)); do
+            name="${candidates[i]}" cmd="${candidates[i + 1]}"
+            if $cmd > /dev/null 2>&1; then
+              others+=(-n "$name" "$cmd")
             else
-              echo "$tool is missing or fails here; leaving it out"
+              echo "$name is missing or fails here; leaving it out"
             fi
           done
           hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
             --export-markdown defaults.md --export-json defaults.json \
             -n hwfetch "$hw" "${others[@]}"
-          same="Title:Separator:OS:Host:Kernel:Uptime:Packages:Shell:Display:DE:WM:WMTheme:Theme:Icons:Font:Cursor:Terminal:TerminalFont:CPU:GPU:Memory:Swap:Disk:Battery:PowerAdapter:Locale"
+          same="Title:Separator:OS:Host:Kernel:Uptime:Packages:Shell:Display:DE:WM:WMTheme:Theme:Icons:Font:Cursor:Terminal:TerminalFont:CPU:GPU:Memory:Swap:Disk:LocalIp:Battery:PowerAdapter:Locale"
           hyperfine -N --warmup 30 --runs "${{ inputs.runs }}" \
             --export-markdown same.md --export-json same.json \
             -n hwfetch "$hw --logo none" -n fastfetch "fastfetch --logo none -s $same"
@@ -104,7 +121,7 @@ jobs:
             echo
             echo "## Where hwfetch spends its time"
             echo
-            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run side by side on Linux, so they overlap there."
+            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run side by side, so their times overlap."
             echo
             for i in 1 2 3; do
               echo '```'
@@ -119,7 +136,7 @@ jobs:
             echo "- Runner CPU: $cpu"
             echo "- $(target/release/hwfetch --version)"
             echo "- $(fastfetch --version | head -1)"
-            echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')"
+            echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')neofetch 7.1.0"
             echo
             echo "Shared runners are noisy. Compare tools within one run, not across runs."
           } >> "$GITHUB_STEP_SUMMARY"
