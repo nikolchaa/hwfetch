@@ -142,7 +142,9 @@ jobs:
             echo "- Runner CPU: $cpu"
             echo "- $(target/release/hwfetch --version)"
             echo "- $(fastfetch --version | head -1)"
-            echo "- $(cargo install --list | grep -E '^(macchina|rustfetch) ' | tr '\n' ' ')neofetch 7.1.0"
+            cargo install --list | sed -n 's/^\(macchina\|rustfetch\) \(v[^ :]*\).*/- \1 \2/p'
+            [ -f "$RUNNER_TEMP/neofetch" ] && echo "- neofetch 7.1.0"
+            [ -f "$RUNNER_TEMP/winfetch.ps1" ] && echo "- winfetch 2.5.1"
             echo
             echo "Shared runners are noisy. Compare tools within one run, not across runs."
           } >> "$GITHUB_STEP_SUMMARY"
