@@ -14,7 +14,7 @@ precisely, and let you change every part of how it looks.
 Out of the box it shows the same lines as fastfetch (OS, host, kernel, uptime,
 packages, shell, displays, desktop, window manager and its theme, GTK/Qt theme,
 icons, font, cursor, terminal and its font, CPU, GPU, memory, swap, disk,
-battery, power adapter, locale) next to a pixel-art logo for your system, and
+local IP, battery, power adapter, locale) next to a pixel-art logo for your system, and
 every part of it can be changed from a config file.
 
 Nothing is read by running other programs: package counts come straight from
@@ -47,7 +47,7 @@ hwfetch --watch 2               # redraw every two seconds
 
 | | |
 |---|---|
-| System | `local_ip`, `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns` |
+| System | `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns` |
 | Hardware | `bios`, `board`, `chassis`, `cpu_cache`, `brightness`, `sound`, `bluetooth`, and `{temp}` for `cpu` and `gpu` |
 | Desktop | `wallpaper`, `terminal_size`, `media` (MPRIS), `wifi` (NetworkManager) |
 | Sampled | `cpu_usage`, `disk_io`, `net_io` (wait for `interval` ms, 200 by default) |

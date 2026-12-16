@@ -19,11 +19,11 @@ modules = [
     "os", "host", "kernel", "uptime", "packages", "shell", "display",
     "de", "wm", "wm_theme", "theme", "icons", "font", "cursor",
     "terminal", "terminal_font", "cpu", "gpu", "memory", "swap", "disk",
-    "battery", "power_adapter", "locale",
+    "local_ip", "battery", "power_adapter", "locale",
     "break", "palette",
 ]
 # Also available, each with a table below:
-#   local_ip, loadavg, processes, users, datetime, terminal_size, init,
+#   loadavg, processes, users, datetime, terminal_size, init,
 #   editor, dns, brightness, sound, bluetooth, bios, board, chassis,
 #   cpu_cache, wallpaper, media, wifi
 # These wait on something, so they add time when listed:

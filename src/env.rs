@@ -233,9 +233,26 @@ pub struct LocalIp {
     pub prefix: u32,
 }
 
-/// The first IPv4 address on an interface that is up and not loopback.
+#[cfg(target_os = "linux")]
+fn default_route() -> Option<String> {
+    let table = std::fs::read_to_string("/proc/net/route").ok()?;
+    table.lines().skip(1).find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let interface = fields.next()?;
+        (fields.next()? == "00000000").then(|| interface.to_string())
+    })
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn default_route() -> Option<String> {
+    None
+}
+
+/// The IPv4 address of the interface with the default route, or else the
+/// first interface that is up and not loopback.
 #[cfg(unix)]
 pub fn local_ip() -> Option<LocalIp> {
+    let routed = default_route();
     unsafe {
         let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
         if libc::getifaddrs(&mut list) != 0 {
@@ -262,21 +279,102 @@ pub fn local_ip() -> Option<LocalIp> {
                 let mask = &*(ifa.ifa_netmask as *const libc::sockaddr_in);
                 u32::from_be(mask.sin_addr.s_addr).count_ones()
             };
-            found = Some(LocalIp {
-                interface: std::ffi::CStr::from_ptr(ifa.ifa_name)
-                    .to_string_lossy()
-                    .into_owned(),
-                address: ip.to_string(),
-                prefix,
-            });
-            break;
+            let interface = std::ffi::CStr::from_ptr(ifa.ifa_name)
+                .to_string_lossy()
+                .into_owned();
+            let preferred = routed.as_deref() == Some(interface.as_str());
+            if found.is_none() || preferred {
+                found = Some(LocalIp {
+                    interface,
+                    address: ip.to_string(),
+                    prefix,
+                });
+            }
+            if preferred {
+                break;
+            }
         }
         libc::freeifaddrs(list);
         found
     }
 }
 
-#[cfg(not(unix))]
+/// The first IPv4 address on an adapter that is up, preferring one with a
+/// gateway, so a virtual switch does not win over the real connection.
+#[cfg(windows)]
+pub fn local_ip() -> Option<LocalIp> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
+        GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    const LOOPBACK: u32 = 24;
+    const BUFFER_OVERFLOW: u32 = 111;
+    let flags = GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_INCLUDE_GATEWAYS;
+    let mut size = 16 * 1024u32;
+    let mut buffer: Vec<u64>;
+    loop {
+        buffer = vec![0; size as usize / 8 + 1];
+        let status = unsafe {
+            GetAdaptersAddresses(
+                u32::from(AF_INET),
+                flags,
+                std::ptr::null(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        match status {
+            0 => break,
+            BUFFER_OVERFLOW => continue,
+            _ => return None,
+        }
+    }
+
+    let mut found: Vec<(bool, LocalIp)> = Vec::new();
+    let mut adapter = buffer.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+    while let Some(a) = unsafe { adapter.as_ref() } {
+        adapter = a.Next;
+        if a.OperStatus != IfOperStatusUp || a.IfType == LOOPBACK {
+            continue;
+        }
+        let Some(unicast) = (unsafe { a.FirstUnicastAddress.as_ref() }) else {
+            continue;
+        };
+        let Some(addr) = (unsafe { (unicast.Address.lpSockaddr as *const SOCKADDR_IN).as_ref() })
+        else {
+            continue;
+        };
+        if addr.sin_family != AF_INET {
+            continue;
+        }
+        let ip = std::net::Ipv4Addr::from(u32::from_be(unsafe { addr.sin_addr.S_un.S_addr }));
+        let name = unsafe {
+            let mut len = 0;
+            while *a.FriendlyName.add(len) != 0 {
+                len += 1;
+            }
+            String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, len))
+        };
+        found.push((
+            !a.FirstGatewayAddress.is_null(),
+            LocalIp {
+                interface: name,
+                address: ip.to_string(),
+                prefix: u32::from(unicast.OnLinkPrefixLength),
+            },
+        ));
+    }
+    let first_routed = found.iter().position(|(routed, _)| *routed).unwrap_or(0);
+    (!found.is_empty()).then(|| found.swap_remove(first_routed).1)
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn local_ip() -> Option<LocalIp> {
     None
 }
