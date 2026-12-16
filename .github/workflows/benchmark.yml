@@ -61,7 +61,7 @@ jobs:
             echo
             for i in 1 2 3; do
               echo '```'
-              target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p'
+              target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p' | tee /dev/stderr
               echo '```'
             done
             echo
