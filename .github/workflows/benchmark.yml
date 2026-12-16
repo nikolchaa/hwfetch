@@ -117,30 +117,34 @@ jobs:
             echo "# $RUNNER_OS"
             echo
             echo "## Defaults"
-            echo "Each tool as it ships, logo included."
+            echo
+            echo "Each tool as it ships, logo and default lines included."
             echo
             cat defaults.md
             echo
-            echo "## Same fields, no logo"
+            echo "## Same lines, no logo"
+            echo
+            echo "fastfetch limited to the lines hwfetch shows by default."
             echo
             cat same.md
             echo
             echo "## Where hwfetch spends its time"
             echo
-            echo "Three cold runs of \`hwfetch --stat --logo none\`. Sections run side by side, so their times overlap."
+            echo "\`hwfetch --stat --logo none\`, three cold runs. Sections run side by side, so their times overlap."
             echo
             for i in 1 2 3; do
-              echo '```'
-              table="$(target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p')"
-              echo "$table"
-              echo "$table" >&2
-              echo '```'
+              target/release/hwfetch --stat --logo none --color never | sed -n '/^ *config /,$p' > "stat$i.txt"
+              cat "stat$i.txt" >&2
             done
+            echo "| Part | Run 1 | Run 2 | Run 3 |"
+            echo "|---|---:|---:|---:|"
+            paste -d '|' stat1.txt stat2.txt stat3.txt |
+              sed -E 's/^ *([^|]*[^ |]) +([0-9.]+ ms)\|[^|]* ([0-9.]+ ms)\|[^|]* ([0-9.]+ ms)$/| \1 | \2 | \3 | \4 |/'
             echo
             echo "## Setup"
             echo
             echo "- Runner CPU: $cpu"
-            echo "- $(target/release/hwfetch --version)"
+            echo "- $(target/release/hwfetch --version) (${GITHUB_SHA::7})"
             echo "- $(fastfetch --version | head -1)"
             cargo install --list | sed -n 's/^\(macchina\|rustfetch\) \(v[^ :]*\).*/- \1 \2/p'
             [ -f "$RUNNER_TEMP/neofetch" ] && echo "- neofetch 7.1.0"
