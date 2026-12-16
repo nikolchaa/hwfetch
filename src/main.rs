@@ -9,6 +9,7 @@ mod style;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Instant;
 
 use config::{Config, Position};
 use format::Template;
@@ -24,6 +25,7 @@ Options:
   -l, --logo <name>     Use this logo (a built-in name, a file, or `none`)
       --logos           Show every available logo and exit
       --color <when>    auto, always or never
+      --stat            Show how long each part took
       --print-config    Print the default config with every option
       --gen-config      Write the default config to the config path
   -h, --help            Print this help
@@ -38,6 +40,7 @@ struct Args {
     color: Option<String>,
     print_config: bool,
     gen_config: bool,
+    stat: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, lexopt::Error> {
@@ -53,6 +56,7 @@ fn parse_args() -> Result<Option<Args>, lexopt::Error> {
             Long("color") | Long("colour") => args.color = Some(parser.value()?.string()?),
             Long("print-config") => args.print_config = true,
             Long("gen-config") => args.gen_config = true,
+            Long("stat") => args.stat = true,
             Short('h') | Long("help") => {
                 print!("{HELP}");
                 return Ok(None);
@@ -78,6 +82,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
+    let start = Instant::now();
     let Some(args) = parse_args().map_err(|e| e.to_string())? else {
         return Ok(());
     };
@@ -126,10 +131,14 @@ fn run() -> Result<(), String> {
         }
     }
 
-    let mut info = info::gather(&sections);
+    let setup = start.elapsed();
+    let mark = Instant::now();
+    let mut info = info::gather(&sections, args.stat);
+    let scan_wall = mark.elapsed();
     let has = |m: &str| cfg.modules.iter().any(|x| x == m);
     info::software(&mut info, has("shell"), has("de"), has("terminal"));
 
+    let mark = Instant::now();
     let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir.as_deref())?;
     if let Some(logo) = &mut logo {
         let colors = cfg
@@ -151,7 +160,21 @@ fn run() -> Result<(), String> {
     };
 
     let text = plan.lines(&cfg, &info, accent, mode)?;
-    let out = layout(&cfg, logo.as_ref(), &text, mode);
+    let mut out = layout(&cfg, logo.as_ref(), &text, mode);
+    if args.stat {
+        let mut rows = vec![("config".to_string(), setup)];
+        rows.extend(info.timings.iter().cloned());
+        rows.push(("scan, wall time".into(), scan_wall));
+        rows.push(("logo, layout".into(), mark.elapsed()));
+        rows.push(("total".into(), start.elapsed()));
+        out.push('\n');
+        for (name, took) in rows {
+            out.push_str(&format!(
+                "{name:>16}  {:>7.3} ms\n",
+                took.as_secs_f64() * 1000.0
+            ));
+        }
+    }
     let _ = std::io::stdout().lock().write_all(out.as_bytes());
     Ok(())
 }
