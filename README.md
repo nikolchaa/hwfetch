@@ -11,11 +11,11 @@ A system fetch tool in the spirit of neofetch and fastfetch, built on
 The goal is simple: be faster than everything else out there, report hardware
 precisely, and let you change every part of how it looks.
 
-It's early days. Right now it prints the usual set (OS, host, kernel, uptime,
-packages, shell, desktop, window manager, theme, icons, font, cursor, terminal,
-CPU, GPU, memory, swap, disk, displays, battery) next to a pixel-art logo for
-your system, and every part of it can be changed from a config file. Locale,
-local IP and the window manager theme are there too, off by default.
+Out of the box it shows the same lines as fastfetch (OS, host, kernel, uptime,
+packages, shell, displays, desktop, window manager and its theme, GTK/Qt theme,
+icons, font, cursor, terminal and its font, CPU, GPU, memory, swap, disk,
+battery, power adapter, locale) next to a pixel-art logo for your system, and
+every part of it can be changed from a config file.
 
 Nothing is read by running other programs: package counts come straight from
 the package databases (and are cached until they change), GTK and GNOME
@@ -29,6 +29,33 @@ cargo install --git https://github.com/nikolchaa/hwfetch
 
 Linux is where it's most at home today; macOS and Windows build and run, with
 fewer details for now.
+
+## Usage
+
+```sh
+hwfetch                         # the default set
+hwfetch -s os,cpu,gpu,memory    # just these
+hwfetch --json                  # every value, for scripts
+hwfetch --doctor                # what was found, what wasn't, and why
+hwfetch --stat                  # how long each part took
+hwfetch --watch 2               # redraw every two seconds
+```
+
+## Modules
+
+`hwfetch --list-modules` prints them all. Besides the defaults there are:
+
+| | |
+|---|---|
+| System | `local_ip`, `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns` |
+| Hardware | `bios`, `board`, `chassis`, `cpu_cache`, `brightness`, `sound`, `bluetooth`, and `{temp}` for `cpu` and `gpu` |
+| Desktop | `wallpaper`, `terminal_size`, `media` (MPRIS), `wifi` (NetworkManager) |
+| Sampled | `cpu_usage`, `disk_io`, `net_io` (wait for `interval` ms, 200 by default) |
+| Network | `public_ip`, `weather` (one HTTP request, up to `timeout` ms) |
+| Graphics | `vulkan`, `opengl` (load the graphics driver, 10-50 ms) |
+
+A module that isn't listed costs nothing; the last three groups take real
+time when they are, which is why they're not on by default.
 
 ## Configuration
 
@@ -89,12 +116,26 @@ match: arch archarm archlinux
 ............1111
 ```
 
+Terminals that can draw pictures (kitty, Ghostty, WezTerm, Konsole and iTerm2)
+can show an image instead:
+
+```toml
+[logo]
+image = "~/Pictures/logo.png"
+width = 30
+```
+
 Logos you put in `~/.config/hwfetch/logos/` work like built-in ones: pick them
 by name, or give them a `match:` line and they're chosen automatically. In the
 config, `[logo]` sets the logo, replaces its colours and moves it above the
 text.
 
 Missing yours? PRs are welcome.
+
+## Shell completions and man page
+
+`completions/` has completions for bash, zsh and fish, and `man/hwfetch.1` is
+the manual page. Packages install them in the usual places.
 
 ## License
 
