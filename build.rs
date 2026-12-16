@@ -1,0 +1,35 @@
+// Windows loads every imported DLL before `main`. Most of these are only
+// needed by one section, or only at full detail, so they load on first call.
+const DELAYED: &[&str] = &[
+    "advapi32.dll",
+    "cfgmgr32.dll",
+    "combase.dll",
+    "d3d11.dll",
+    "dxgi.dll",
+    "gdi32.dll",
+    "iphlpapi.dll",
+    "netapi32.dll",
+    "ole32.dll",
+    "oleaut32.dll",
+    "pdh.dll",
+    "powrprof.dll",
+    "propsys.dll",
+    "psapi.dll",
+    "secur32.dll",
+    "setupapi.dll",
+    "shell32.dll",
+    "user32.dll",
+    "version.dll",
+    "ws2_32.dll",
+];
+
+fn main() {
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for dll in DELAYED {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+        // A DLL nothing imports is fine to name.
+        println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
+    }
+}
