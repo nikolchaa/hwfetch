@@ -1,39 +1,43 @@
+mod config;
 mod env;
+mod format;
 mod info;
 mod logo;
+mod modules;
+mod style;
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use hwinfo_core::{BatteryState, GpuKind, Section};
-use info::Info;
-use logo::{ColorMode, Logo};
-
-const SECTIONS: [Section; 8] = [
-    Section::Os,
-    Section::Board,
-    Section::Cpu,
-    Section::Gpu,
-    Section::Memory,
-    Section::Storage,
-    Section::Display,
-    Section::Battery,
-];
+use config::{Config, Position};
+use format::Template;
+use logo::Logo;
+use style::{Color, ColorMode, Style};
+use unicode_width::UnicodeWidthStr;
 
 const HELP: &str = "\
 Usage: hwfetch [options]
 
 Options:
-  -l, --logo <name>   Use this logo instead of the detected one (`none` hides it)
-      --logos         Show every built-in logo and exit
-  -h, --help          Print this help
-  -V, --version       Print the version
+  -c, --config <path>   Read this config instead of the default one
+  -l, --logo <name>     Use this logo (a built-in name, a file, or `none`)
+      --logos           Show every available logo and exit
+      --color <when>    auto, always or never
+      --print-config    Print the default config with every option
+      --gen-config      Write the default config to the config path
+  -h, --help            Print this help
+  -V, --version         Print the version
 ";
 
 #[derive(Default)]
 struct Args {
+    config: Option<PathBuf>,
     logo: Option<String>,
     gallery: bool,
+    color: Option<String>,
+    print_config: bool,
+    gen_config: bool,
 }
 
 fn parse_args() -> Result<Option<Args>, lexopt::Error> {
@@ -43,8 +47,12 @@ fn parse_args() -> Result<Option<Args>, lexopt::Error> {
     let mut parser = lexopt::Parser::from_env();
     while let Some(arg) = parser.next()? {
         match arg {
+            Short('c') | Long("config") => args.config = Some(parser.value()?.into()),
             Short('l') | Long("logo") => args.logo = Some(parser.value()?.string()?),
             Long("logos") => args.gallery = true,
+            Long("color") | Long("colour") => args.color = Some(parser.value()?.string()?),
+            Long("print-config") => args.print_config = true,
+            Long("gen-config") => args.gen_config = true,
             Short('h') | Long("help") => {
                 print!("{HELP}");
                 return Ok(None);
@@ -60,214 +68,256 @@ fn parse_args() -> Result<Option<Args>, lexopt::Error> {
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
-        Ok(Some(args)) => args,
-        Ok(None) => return ExitCode::SUCCESS,
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("hwfetch: {e}");
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let Some(args) = parse_args().map_err(|e| e.to_string())? else {
+        return Ok(());
+    };
+    if args.print_config {
+        print!("{}", config::DEFAULT);
+        return Ok(());
+    }
+    if args.gen_config {
+        return gen_config(args.config);
+    }
+
+    let mut cfg = config::load(args.config.as_deref())?;
+    if let Some(name) = args.logo {
+        cfg.logo.name = name;
+    }
+    let mode = match args.color.as_deref() {
+        None | Some("auto") => ColorMode::detect(),
+        Some("always") => match ColorMode::detect() {
+            ColorMode::Off => ColorMode::Truecolor,
+            m => m,
+        },
+        Some("never") => ColorMode::Off,
+        Some(other) => {
+            return Err(format!(
+                "--color takes auto, always or never, not `{other}`"
+            ))
         }
     };
-    let mode = ColorMode::detect();
+    let logo_dir = config::config_dir().map(|d| d.join("logos"));
 
     if args.gallery {
-        let gallery = logo::gallery(mode, logo::terminal_columns());
-        let _ = std::io::stdout().lock().write_all(gallery.as_bytes());
-        return ExitCode::SUCCESS;
+        let mut logos: Vec<Logo> = Logo::names().filter_map(Logo::builtin).collect();
+        logos.extend(logo::user_logos(logo_dir.as_deref()));
+        let text = logo::gallery(&logos, mode, logo::terminal_columns());
+        let _ = std::io::stdout().lock().write_all(text.as_bytes());
+        return Ok(());
     }
 
-    let logo = match args.logo.as_deref() {
-        Some("none") => None,
-        Some(name) => match Logo::builtin(name) {
-            Some(logo) => Some(logo),
-            None => {
-                let names: Vec<_> = Logo::names().collect();
-                eprintln!(
-                    "hwfetch: no logo called `{name}`; try one of: {}",
-                    names.join(", ")
-                );
-                return ExitCode::FAILURE;
-            }
-        },
-        None => None,
-    };
-
-    let mut info = info::gather(&SECTIONS);
-    info::software(&mut info, true, true, true);
-
-    let logo = match args.logo {
-        Some(_) => logo,
-        None => Logo::builtin(logo::detect(info.os.as_ref())),
-    };
-    let accent = logo.as_ref().map_or(logo::Rgb(240, 103, 216), Logo::accent);
-    let (key, reset) = match mode {
-        ColorMode::Off => (String::new(), ""),
-        _ => (format!("\x1b[1m{}", mode.fg(accent)), "\x1b[0m"),
-    };
-
-    let title = format!(
-        "{}@{}",
-        info.user.as_deref().unwrap_or("user"),
-        info.host.as_deref().unwrap_or("host")
-    );
-    let mut text = vec![format!("{key}{title}{reset}"), "-".repeat(title.len())];
-    for (name, value) in lines(&info) {
-        text.push(format!("{key}{name}{reset}: {value}"));
-    }
-
-    let art = logo.as_ref().map(|l| l.render(mode)).unwrap_or_default();
-    let width = logo.as_ref().map_or(0, Logo::width);
-    let mut out = String::new();
-    for i in 0..art.len().max(text.len()) {
-        match art.get(i) {
-            Some(line) => out.push_str(line),
-            None => out.push_str(&" ".repeat(width)),
+    let plan = Plan::compile(&cfg)?;
+    let mut sections = Vec::new();
+    let wanted = cfg.modules.iter().filter_map(|m| modules::section(m));
+    let logo_os = (cfg.logo.name == "auto").then_some(hwinfo_core::Section::Os);
+    for section in wanted.chain(logo_os) {
+        if !sections.contains(&section) {
+            sections.push(section);
         }
-        if let Some(line) = text.get(i) {
-            if width > 0 {
-                out.push_str("   ");
-            }
-            out.push_str(line);
-        }
-        let trimmed = out.trim_end_matches(' ').len();
-        out.truncate(trimmed);
-        out.push('\n');
     }
+
+    let mut info = info::gather(&sections);
+    let has = |m: &str| cfg.modules.iter().any(|x| x == m);
+    info::software(&mut info, has("shell"), has("de"), has("terminal"));
+
+    let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir.as_deref())?;
+    if let Some(logo) = &mut logo {
+        let colors = cfg
+            .logo
+            .colors
+            .iter()
+            .map(|c| {
+                let text = c.as_text();
+                Color::parse(&text).ok_or_else(|| format!("logo.colors: `{text}` is not a colour"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        logo.recolor(&colors);
+    }
+    let accent = match cfg.general.accent.as_str() {
+        "auto" => logo.as_ref().map_or(logo::ACCENT, Logo::accent),
+        spec => {
+            Color::parse(spec).ok_or_else(|| format!("general.accent: `{spec}` is not a colour"))?
+        }
+    };
+
+    let text = plan.lines(&cfg, &info, accent, mode)?;
+    let out = layout(&cfg, logo.as_ref(), &text, mode);
     let _ = std::io::stdout().lock().write_all(out.as_bytes());
-    ExitCode::SUCCESS
+    Ok(())
 }
 
-fn lines(info: &Info) -> Vec<(String, String)> {
-    let mut lines = Vec::new();
-    let mut push = |key: &str, value: Option<String>| {
-        if let Some(value) = value {
-            lines.push((key.to_string(), value));
+fn gen_config(path: Option<PathBuf>) -> Result<(), String> {
+    let path = path
+        .or_else(config::default_path)
+        .ok_or("no config directory; pass --config <path>")?;
+    if path.exists() {
+        return Err(format!("{} already exists", path.display()));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, config::DEFAULT).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+struct Step {
+    name: String,
+    label: Option<Template>,
+    format: Option<Template>,
+    module: config::Module,
+}
+
+struct Plan(Vec<Step>);
+
+impl Plan {
+    fn compile(cfg: &Config) -> Result<Plan, String> {
+        let mut steps = Vec::new();
+        for name in &cfg.modules {
+            let module = cfg.module.get(name).cloned().unwrap_or_default();
+            let builtin = modules::BUILTIN.contains(&name.as_str());
+            if !builtin && module.format.is_none() {
+                return Err(format!(
+                    "unknown module `{name}`; give it a [module.{name}] table with a format to make your own"
+                ));
+            }
+            let compile = |field: &str, src: &Option<String>| {
+                src.as_deref()
+                    .map(Template::parse)
+                    .transpose()
+                    .map_err(|e| format!("module.{name}.{field}: {e}"))
+            };
+            steps.push(Step {
+                name: name.clone(),
+                label: compile("label", &module.label)?,
+                format: compile("format", &module.format)?,
+                module,
+            });
         }
+        Ok(Plan(steps))
+    }
+
+    fn lines(
+        &self,
+        cfg: &Config,
+        info: &info::Info,
+        accent: Color,
+        mode: ColorMode,
+    ) -> Result<Vec<String>, String> {
+        let style = |field: &str, spec: &str| {
+            Style::parse(spec, accent).map_err(|e| format!("{field}: {e}"))
+        };
+        let colors = &cfg.colors;
+        let title = style("colors.title", &colors.title)?;
+        let underline = style("colors.underline", &colors.underline)?;
+        let separator = style("colors.separator", &colors.separator)?;
+        let key_default = style("colors.key", &colors.key)?;
+        let value_default = style("colors.value", &colors.value)?;
+        let units = modules::Units::new(cfg);
+
+        let mut lines = Vec::new();
+        let mut title_width = 0;
+        for step in &self.0 {
+            let m = &step.module;
+            let key = match &m.key_color {
+                Some(spec) => style(&format!("module.{}.key_color", step.name), spec)?,
+                None => key_default,
+            };
+            let value = match &m.value_color {
+                Some(spec) => style(&format!("module.{}.value_color", step.name), spec)?,
+                None => value_default,
+            };
+            match step.name.as_str() {
+                "break" => lines.push(String::new()),
+                "underline" => {
+                    let ch = m.char.as_deref().unwrap_or("-");
+                    let mut s = String::new();
+                    underline.paint(&ch.repeat(title_width.max(1)), mode, &mut s);
+                    lines.push(s);
+                }
+                "palette" => {
+                    if mode != ColorMode::Off {
+                        let symbol = m.symbol.as_deref().unwrap_or("   ");
+                        for row in [0u8, 8] {
+                            let mut s = String::new();
+                            for i in row..row + 8 {
+                                Color::Ansi(i).bg(mode, &mut s);
+                                s.push_str(symbol);
+                            }
+                            s.push_str("\x1b[0m");
+                            lines.push(s);
+                        }
+                    }
+                }
+                name => {
+                    for vars in modules::collect(name, info, m, &units) {
+                        let get =
+                            |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
+                        let Some(text) = step.format.as_ref().and_then(|f| f.render(&get)) else {
+                            continue;
+                        };
+                        let mut s = String::new();
+                        if name == "title" {
+                            title_width = text.width();
+                            title.paint(&text, mode, &mut s);
+                        } else {
+                            let label = step.label.as_ref().and_then(|l| l.render(&get));
+                            if let Some(label) = label.filter(|l| !l.is_empty()) {
+                                key.paint(&label, mode, &mut s);
+                                separator.paint(&cfg.general.separator, mode, &mut s);
+                            }
+                            value.paint(&text, mode, &mut s);
+                        }
+                        lines.push(s);
+                    }
+                }
+            }
+        }
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        Ok(lines)
+    }
+}
+
+fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -> String {
+    let art = logo.map(|l| l.render(mode)).unwrap_or_default();
+    let mut out = String::new();
+    let mut push = |line: &str| {
+        out.push_str(line.trim_end_matches(' '));
+        out.push('\n');
     };
-
-    push(
-        "OS",
-        info.os.as_ref().map(|os| {
-            let mut name = format!("{} {}", os.name, os.version);
-            if let Some(edition) = &os.edition {
-                name.push_str(&format!(" ({edition})"));
-            }
-            format!("{name} {}", os.architecture)
-        }),
-    );
-    push(
-        "Host",
-        info.board.as_ref().and_then(|b| {
-            let s = &b.system;
-            match (&s.manufacturer, &s.product) {
-                (Some(m), Some(p)) => Some(format!("{m} {p}")),
-                (None, Some(p)) => Some(p.clone()),
-                _ => b.product.clone(),
-            }
-        }),
-    );
-    push(
-        "Kernel",
-        info.os.as_ref().and_then(|os| os.kernel_version.clone()),
-    );
-    push("Uptime", info.os.as_ref().map(|os| uptime(os.uptime_secs)));
-    push(
-        "Shell",
-        info.shell.as_ref().map(|s| match &s.version {
-            Some(v) => format!("{} {v}", s.name),
-            None => s.name.clone(),
-        }),
-    );
-    push(
-        "DE",
-        match (&info.desktop, &info.session) {
-            (Some(d), Some(s)) => Some(format!("{d} ({s})")),
-            (Some(d), None) => Some(d.clone()),
-            (None, Some(s)) => Some(s.clone()),
-            _ => None,
-        },
-    );
-    push("Terminal", info.terminal.clone());
-    for cpu in &info.cpu {
-        let mut value = cpu.model.clone();
-        value.push_str(&format!(" ({})", cpu.threads));
-        if cpu.max_frequency > 0 {
-            value.push_str(&format!(" @ {:.2} GHz", cpu.max_frequency as f64 / 1000.0));
+    if art.is_empty() || cfg.logo.position == Position::Top {
+        for line in &art {
+            push(line);
         }
-        push("CPU", Some(value));
+        if !art.is_empty() && !text.is_empty() {
+            push("");
+        }
+        for line in text {
+            push(line);
+        }
+        return out;
     }
-    for gpu in &info.gpu {
-        let kind = match gpu.kind {
-            GpuKind::Discrete => " [Discrete]",
-            GpuKind::Integrated => " [Integrated]",
-            GpuKind::Virtual => " [Virtual]",
-            _ => "",
-        };
-        push("GPU", Some(format!("{}{kind}", gpu.model)));
-    }
-    if let Some(m) = &info.memory {
-        push("Memory", Some(usage(m.used_mb, m.total_mb)));
-        if m.swap_total_mb > 0 {
-            push("Swap", Some(usage(m.swap_used_mb, m.swap_total_mb)));
+    let width = logo.map_or(0, Logo::width);
+    let gap = " ".repeat(cfg.logo.gap);
+    let blank = " ".repeat(width);
+    for i in 0..art.len().max(text.len()) {
+        let left = art.get(i).map_or(blank.as_str(), String::as_str);
+        match text.get(i) {
+            Some(t) => push(&format!("{left}{gap}{t}")),
+            None => push(left),
         }
     }
-    if let Some(root) = info
-        .volumes
-        .iter()
-        .find(|v| v.mount_point == "/" || v.mount_point == "C:\\")
-    {
-        let fs = root
-            .file_system
-            .as_deref()
-            .map(|f| format!(" - {f}"))
-            .unwrap_or_default();
-        push(
-            &format!("Disk ({})", root.mount_point),
-            Some(format!("{}{fs}", usage(root.used_mb, root.total_mb))),
-        );
-    }
-    for d in &info.displays {
-        let mut value = format!("{}x{}", d.resolution.width, d.resolution.height);
-        if let Some(hz) = d.resolution.refresh_rate_hz {
-            value.push_str(&format!(" @ {} Hz", hz.round()));
-        }
-        let key = match d.model.as_deref().or(d.name.as_deref()) {
-            Some(name) => format!("Display ({name})"),
-            None => "Display".to_string(),
-        };
-        push(&key, Some(value));
-    }
-    for b in &info.batteries {
-        let state = match b.state {
-            BatteryState::Charging => " [Charging]",
-            BatteryState::Discharging => " [Discharging]",
-            BatteryState::Full => " [Full]",
-            _ => "",
-        };
-        push("Battery", Some(format!("{:.0}%{state}", b.charge_percent)));
-    }
-    lines
-}
-
-fn usage(used_mb: u64, total_mb: u64) -> String {
-    let gib = |mb: u64| mb as f64 / 1024.0;
-    let percent = (used_mb * 100).checked_div(total_mb).unwrap_or(0);
-    format!(
-        "{:.2} GiB / {:.2} GiB ({percent}%)",
-        gib(used_mb),
-        gib(total_mb)
-    )
-}
-
-fn uptime(secs: u64) -> String {
-    let (days, hours, mins) = (secs / 86400, secs % 86400 / 3600, secs % 3600 / 60);
-    let mut parts = Vec::new();
-    if days > 0 {
-        parts.push(format!("{days} day{}", if days == 1 { "" } else { "s" }));
-    }
-    if hours > 0 {
-        parts.push(format!("{hours} hour{}", if hours == 1 { "" } else { "s" }));
-    }
-    parts.push(format!("{mins} min{}", if mins == 1 { "" } else { "s" }));
-    parts.join(", ")
+    out
 }

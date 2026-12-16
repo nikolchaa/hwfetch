@@ -1,0 +1,116 @@
+# hwfetch config
+#
+# Save as ~/.config/hwfetch/config.toml (%APPDATA%\hwfetch\config.toml on
+# Windows). Anything you leave out keeps its default, so a config can be as
+# short as a single line.
+#
+# Colours: a name (red, bright-blue, ...), a 0-255 palette index, "#rrggbb",
+# or "accent" (the logo's first colour). Add bold, dim, italic or underline.
+#
+# Formats: {placeholder} inserts a value; [ ... ] is left out when a
+# placeholder inside has no value; a missing placeholder outside any [ ]
+# hides the whole line. A backslash makes the next character literal, so
+# '\[' is a plain bracket (single quotes keep TOML from eating the backslash).
+
+# What to show, top to bottom. "break" is an empty line. Any other name you
+# give a [module.<name>] table with a format becomes a line of your own.
+modules = [
+    "title", "underline",
+    "os", "host", "kernel", "uptime", "shell", "de", "terminal",
+    "cpu", "gpu", "memory", "swap", "disk", "display", "battery",
+    "break", "palette",
+]
+
+[general]
+separator = ": "
+accent = "auto"           # "auto" follows the logo
+size_unit = "binary"      # binary (GiB) or decimal (GB)
+precision = 2
+
+[logo]
+name = "auto"             # a built-in name, a name from ~/.config/hwfetch/logos/, a file path, or "none"
+colors = []               # replaces the logo's colours in order, e.g. ["#ff0000", "blue"]
+position = "left"         # left or top
+gap = 3
+
+[colors]
+title = "bold accent"
+underline = "default"
+key = "bold accent"
+separator = "default"
+value = "default"
+
+[module.title]
+format = "{user}@{host}"
+
+[module.underline]
+char = "-"
+
+[module.os]
+label = "OS"
+format = "{name} {version}[ ({edition})] {arch}"
+# also: {id} {codename} {build} {kernel}
+
+[module.host]
+label = "Host"
+format = "[{vendor} ]{product}"
+# also: {version} {board}
+
+[module.kernel]
+label = "Kernel"
+format = "{release}"
+
+[module.uptime]
+label = "Uptime"
+format = "{pretty}"
+# also: {days} {hours} {minutes} {seconds}
+
+[module.shell]
+label = "Shell"
+format = "{name}[ {version}]"
+
+[module.de]
+label = "DE"
+format = "{name}[ ({session})]"
+
+[module.terminal]
+label = "Terminal"
+format = "{name}"
+
+[module.cpu]
+label = "CPU"
+format = "{model} ({threads})[ @ {freq}]"
+# also: {vendor} {cores} {base_freq} {arch}
+
+[module.gpu]
+label = "GPU"
+format = '{model}[ \[{kind}\]]'
+# also: {vendor} {vram} {driver}
+
+[module.memory]
+label = "Memory"
+format = "{used} / {total} ({percent}%)"
+# also: {available}
+
+[module.swap]
+label = "Swap"
+format = "{used} / {total} ({percent}%)"
+
+[module.disk]
+label = "Disk ({mount})"
+format = "{used} / {total} ({percent}%)[ - {fs}]"
+mounts = ["/", "C:\\"]    # or ["*"] for every volume
+# also: {available} {name}
+
+[module.display]
+label = "Display[ ({name})]"
+format = "{width}x{height}[ @ {refresh} Hz][ in {inches}\"]"
+# also: {vendor} {scale}
+
+[module.battery]
+label = "Battery[ ({model})]"
+format = '{percent}%[ \[{state}\]]'
+# also: {vendor} {health} {cycles}
+
+[module.palette]
+symbol = "   "

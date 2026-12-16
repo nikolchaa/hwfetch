@@ -1,6 +1,9 @@
 use std::fmt::Write;
+use std::path::Path;
 
 use hwinfo_core::Os;
+
+use crate::style::{Color, ColorMode};
 
 macro_rules! builtin {
     ($($name:literal),* $(,)?) => {
@@ -43,74 +46,11 @@ const BUILTIN: &[(&str, &str)] = builtin![
     "android",
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Rgb(pub u8, pub u8, pub u8);
-
-impl Rgb {
-    pub fn parse(s: &str) -> Option<Rgb> {
-        let hex = s.strip_prefix('#')?;
-        if hex.len() != 6 {
-            return None;
-        }
-        let n = u32::from_str_radix(hex, 16).ok()?;
-        Some(Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8))
-    }
-
-    fn ansi256(self) -> u8 {
-        let Rgb(r, g, b) = self;
-        if r == g && g == b {
-            return match r {
-                0..=7 => 16,
-                249..=255 => 231,
-                _ => 232 + ((r as u16 - 8) * 24 / 241) as u8,
-            };
-        }
-        let level = |c: u8| if c < 48 { 0 } else { (c as u16 - 35) / 40 } as u8;
-        16 + 36 * level(r) + 6 * level(g) + level(b)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ColorMode {
-    Truecolor,
-    Ansi256,
-    Off,
-}
-
-impl ColorMode {
-    pub fn detect() -> ColorMode {
-        let var = |k| std::env::var(k).unwrap_or_default();
-        if std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()) {
-            return ColorMode::Off;
-        }
-        let colorterm = var("COLORTERM");
-        if colorterm == "truecolor" || colorterm == "24bit" {
-            return ColorMode::Truecolor;
-        }
-        let term = var("TERM");
-        if term == "linux" || var("TERM_PROGRAM") == "Apple_Terminal" {
-            ColorMode::Ansi256
-        } else {
-            ColorMode::Truecolor
-        }
-    }
-
-    pub fn fg(self, c: Rgb) -> String {
-        self.sgr(38, c)
-    }
-
-    fn sgr(self, base: u8, c: Rgb) -> String {
-        match self {
-            ColorMode::Truecolor => format!("\x1b[{base};2;{};{};{}m", c.0, c.1, c.2),
-            ColorMode::Ansi256 => format!("\x1b[{base};5;{}m", c.ansi256()),
-            ColorMode::Off => String::new(),
-        }
-    }
-}
+pub const ACCENT: Color = Color::Rgb(240, 103, 216);
 
 pub struct Logo {
     pub name: String,
-    pub colors: Vec<Rgb>,
+    pub colors: Vec<Color>,
     rows: Vec<Vec<u8>>,
     width: usize,
 }
@@ -123,9 +63,10 @@ impl Logo {
             let line = line.trim_end();
             if let Some(list) = line.strip_prefix("colors:") {
                 for c in list.split_whitespace() {
-                    colors.push(Rgb::parse(c).ok_or_else(|| {
-                        format!("{name}:{}: `{c}` is not a #rrggbb colour", n + 1)
-                    })?);
+                    colors.push(
+                        Color::parse(c)
+                            .ok_or_else(|| format!("{name}:{}: `{c}` is not a colour", n + 1))?,
+                    );
                 }
             } else if line.starts_with("match:") || (line.is_empty() && rows.is_empty()) {
                 continue;
@@ -161,6 +102,18 @@ impl Logo {
         Logo::parse(name, text).ok()
     }
 
+    pub fn from_file(path: &Path) -> Result<Logo, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        Logo::parse(&name, &text)
+    }
+
+    pub fn recolor(&mut self, colors: &[Color]) {
+        for (slot, c) in self.colors.iter_mut().zip(colors) {
+            *slot = *c;
+        }
+    }
+
     pub fn names() -> impl Iterator<Item = &'static str> {
         BUILTIN.iter().map(|(n, _)| *n)
     }
@@ -169,8 +122,8 @@ impl Logo {
         self.width
     }
 
-    pub fn accent(&self) -> Rgb {
-        self.colors.first().copied().unwrap_or(Rgb(240, 103, 216))
+    pub fn accent(&self) -> Color {
+        self.colors.first().copied().unwrap_or(ACCENT)
     }
 
     /// Two pixel rows per line, drawn with half blocks so pixels come out square.
@@ -201,14 +154,14 @@ impl Logo {
                     if mode != ColorMode::Off {
                         if bg != want_bg {
                             match want_bg {
-                                Some(c) => out.push_str(&mode.sgr(48, c)),
+                                Some(c) => c.bg(mode, &mut out),
                                 None => out.push_str("\x1b[49m"),
                             }
                             bg = want_bg;
                         }
                         if fg != want_fg {
                             if let Some(c) = want_fg {
-                                out.push_str(&mode.fg(c));
+                                c.fg(mode, &mut out);
                             }
                             fg = want_fg;
                         }
@@ -221,6 +174,94 @@ impl Logo {
                 out
             })
             .collect()
+    }
+}
+
+/// `auto`, `none`, a path, a name from the user's logo folder, or a built-in.
+pub fn resolve(
+    name: &str,
+    os: Option<&Os>,
+    user_dir: Option<&Path>,
+) -> Result<Option<Logo>, String> {
+    let user = |n: &str| {
+        let path = user_dir?.join(format!("{n}.txt"));
+        path.is_file().then(|| Logo::from_file(&path))
+    };
+    match name {
+        "none" => Ok(None),
+        "auto" => {
+            if let Some(dir) = user_dir.filter(|d| d.is_dir()) {
+                let ids = distro_ids(os);
+                if !ids.is_empty() {
+                    if let Some(logo) = user_match(dir, &ids) {
+                        return logo.map(Some);
+                    }
+                }
+            }
+            let detected = detect(os);
+            match user(detected) {
+                Some(logo) => logo.map(Some),
+                None => Ok(Logo::builtin(detected)),
+            }
+        }
+        _ if name.contains(['/', '\\']) || name.ends_with(".txt") => {
+            Logo::from_file(Path::new(name)).map(Some)
+        }
+        _ => match user(name) {
+            Some(logo) => logo.map(Some),
+            None => Logo::builtin(name).map(Some).ok_or_else(|| {
+                let names: Vec<_> = Logo::names().collect();
+                format!("no logo called `{name}`; try one of: {}", names.join(", "))
+            }),
+        },
+    }
+}
+
+fn user_match(dir: &Path, ids: &[String]) -> Option<Result<Logo, String>> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    files.sort();
+    let texts: Vec<_> = files
+        .iter()
+        .filter_map(|p| Some((p, std::fs::read_to_string(p).ok()?)))
+        .collect();
+    ids.iter().find_map(|id| {
+        texts.iter().find_map(|(path, text)| {
+            let list = text.lines().find_map(|l| l.strip_prefix("match:"))?;
+            list.split_whitespace().any(|m| m == id).then(|| {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                Logo::parse(&name, text)
+            })
+        })
+    })
+}
+
+pub fn user_logos(dir: Option<&Path>) -> Vec<Logo> {
+    let Some(entries) = dir.and_then(|d| std::fs::read_dir(d).ok()) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .filter_map(|p| Logo::from_file(p).ok())
+        .collect()
+}
+
+fn distro_ids(os: Option<&Os>) -> Vec<String> {
+    match os {
+        Some(os) if os.family == "linux" => {
+            let mut ids: Vec<String> = os.distribution_id.iter().cloned().collect();
+            ids.extend(id_like());
+            ids
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -281,9 +322,8 @@ fn id_like() -> Vec<String> {
 }
 
 /// Every built-in logo with its name underneath, packed into the terminal width.
-pub fn gallery(mode: ColorMode, columns: usize) -> String {
+pub fn gallery(logos: &[Logo], mode: ColorMode, columns: usize) -> String {
     const GAP: usize = 4;
-    let logos: Vec<Logo> = Logo::names().filter_map(Logo::builtin).collect();
     let mut out = String::new();
     let mut start = 0;
     while start < logos.len() {
@@ -367,7 +407,7 @@ mod tests {
     #[test]
     fn rejects_unknown_palette_index() {
         assert!(Logo::parse("x", "colors: #ffffff\n12\n").is_err());
-        assert!(Logo::parse("x", "colors: #fff\n1\n").is_err());
+        assert!(Logo::parse("x", "colors: #ff\n1\n").is_err());
     }
 
     #[test]

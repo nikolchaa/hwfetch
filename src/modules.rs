@@ -1,0 +1,324 @@
+use hwinfo_core::{BatteryState, GpuKind, Section};
+
+use crate::config::{Config, Module, SizeUnit};
+use crate::info::Info;
+
+pub type Vars = Vec<(&'static str, String)>;
+
+pub const BUILTIN: &[&str] = &[
+    "title",
+    "underline",
+    "break",
+    "palette",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "shell",
+    "de",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "swap",
+    "disk",
+    "display",
+    "battery",
+];
+
+pub fn section(module: &str) -> Option<Section> {
+    Some(match module {
+        "os" | "kernel" | "uptime" => Section::Os,
+        "host" => Section::Board,
+        "cpu" => Section::Cpu,
+        "gpu" => Section::Gpu,
+        "memory" | "swap" => Section::Memory,
+        "disk" => Section::Storage,
+        "display" => Section::Display,
+        "battery" => Section::Battery,
+        _ => return None,
+    })
+}
+
+pub struct Units {
+    unit: SizeUnit,
+    precision: usize,
+}
+
+impl Units {
+    pub fn new(cfg: &Config) -> Units {
+        Units {
+            unit: cfg.general.size_unit,
+            precision: cfg.general.precision,
+        }
+    }
+
+    fn size(&self, mb: u64) -> String {
+        let (value, unit) = match self.unit {
+            SizeUnit::Binary => (mb as f64 / 1024.0, "GiB"),
+            SizeUnit::Decimal => (mb as f64 * 1.048576 / 1000.0, "GB"),
+        };
+        format!("{value:.0$} {unit}", self.precision)
+    }
+
+    fn usage(&self, vars: &mut Vars, used: u64, total: u64, available: Option<u64>) {
+        vars.push(("used", self.size(used)));
+        vars.push(("total", self.size(total)));
+        vars.push((
+            "percent",
+            (used * 100).checked_div(total).unwrap_or(0).to_string(),
+        ));
+        if let Some(a) = available {
+            vars.push(("available", self.size(a)));
+        }
+    }
+}
+
+fn opt(vars: &mut Vars, key: &'static str, value: Option<impl ToString>) {
+    if let Some(v) = value {
+        vars.push((key, v.to_string()));
+    }
+}
+
+fn ghz(mhz: u32) -> String {
+    format!("{:.2} GHz", mhz as f64 / 1000.0)
+}
+
+/// One entry per line the module prints; empty when there's nothing to show.
+pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> {
+    let mut out = Vec::new();
+    match name {
+        "title" => out.push(vec![
+            ("user", info.user.clone().unwrap_or_default()),
+            ("host", info.host.clone().unwrap_or_default()),
+        ]),
+        "os" => {
+            if let Some(os) = &info.os {
+                let mut v = vec![
+                    ("name", os.name.clone()),
+                    ("version", os.version.clone()),
+                    ("arch", os.architecture.clone()),
+                ];
+                opt(&mut v, "edition", os.edition.as_ref());
+                opt(&mut v, "codename", os.codename.as_ref());
+                opt(&mut v, "build", os.build.as_ref());
+                opt(&mut v, "id", os.distribution_id.as_ref());
+                opt(&mut v, "kernel", os.kernel_version.as_ref());
+                out.push(v);
+            }
+        }
+        "host" => {
+            if let Some(b) = &info.board {
+                let s = &b.system;
+                let mut v = Vars::new();
+                opt(
+                    &mut v,
+                    "vendor",
+                    s.manufacturer.as_ref().or(b.manufacturer.as_ref()),
+                );
+                opt(&mut v, "product", s.product.as_ref().or(b.product.as_ref()));
+                opt(&mut v, "version", s.version.as_ref());
+                opt(&mut v, "board", b.product.as_ref());
+                out.push(v);
+            }
+        }
+        "kernel" => {
+            if let Some(release) = info.os.as_ref().and_then(|o| o.kernel_version.clone()) {
+                out.push(vec![("release", release)]);
+            }
+        }
+        "uptime" => {
+            if let Some(os) = &info.os {
+                let s = os.uptime_secs;
+                out.push(vec![
+                    ("pretty", uptime(s)),
+                    ("days", (s / 86400).to_string()),
+                    ("hours", (s % 86400 / 3600).to_string()),
+                    ("minutes", (s % 3600 / 60).to_string()),
+                    ("seconds", (s % 60).to_string()),
+                ]);
+            }
+        }
+        "shell" => {
+            if let Some(s) = &info.shell {
+                let mut v = vec![("name", s.name.clone())];
+                opt(&mut v, "version", s.version.as_ref());
+                out.push(v);
+            }
+        }
+        "de" => match (&info.desktop, &info.session) {
+            (Some(d), s) => {
+                let mut v = vec![("name", d.clone())];
+                opt(&mut v, "session", s.as_ref());
+                out.push(v);
+            }
+            (None, Some(s)) => out.push(vec![("name", s.clone())]),
+            _ => {}
+        },
+        "terminal" => {
+            if let Some(t) = &info.terminal {
+                out.push(vec![("name", t.clone())]);
+            }
+        }
+        "cpu" => {
+            for cpu in &info.cpu {
+                let mut v = vec![
+                    ("model", cpu.model.clone()),
+                    ("vendor", vendor(&cpu.manufacturer).to_string()),
+                    ("threads", cpu.threads.to_string()),
+                    ("arch", cpu.architecture.clone()),
+                ];
+                opt(&mut v, "cores", cpu.physical_cores);
+                if cpu.max_frequency > 0 {
+                    v.push(("freq", ghz(cpu.max_frequency)));
+                }
+                opt(&mut v, "base_freq", cpu.base_frequency.map(ghz));
+                out.push(v);
+            }
+        }
+        "gpu" => {
+            for gpu in &info.gpu {
+                let kind = match gpu.kind {
+                    GpuKind::Discrete => "Discrete",
+                    GpuKind::Integrated => "Integrated",
+                    GpuKind::Virtual => "Virtual",
+                    _ => "",
+                };
+                let mut v = vec![
+                    ("model", gpu.model.clone()),
+                    ("vendor", gpu.manufacturer.clone()),
+                    ("kind", kind.to_string()),
+                ];
+                opt(
+                    &mut v,
+                    "vram",
+                    gpu.vram_mb.filter(|&m| m > 0).map(|m| units.size(m)),
+                );
+                opt(&mut v, "driver", gpu.driver_version.as_ref());
+                out.push(v);
+            }
+        }
+        "memory" => {
+            if let Some(m) = &info.memory {
+                let mut v = Vars::new();
+                units.usage(&mut v, m.used_mb, m.total_mb, Some(m.available_mb));
+                out.push(v);
+            }
+        }
+        "swap" => {
+            if let Some(m) = info.memory.as_ref().filter(|m| m.swap_total_mb > 0) {
+                let mut v = Vars::new();
+                units.usage(&mut v, m.swap_used_mb, m.swap_total_mb, None);
+                out.push(v);
+            }
+        }
+        "disk" => {
+            let mounts = module.mounts.as_deref().unwrap_or(&[]);
+            let all = mounts.iter().any(|m| m == "*");
+            let mut seen = Vec::new();
+            for vol in &info.volumes {
+                if !all && !mounts.contains(&vol.mount_point) {
+                    continue;
+                }
+                if let Some(id) = &vol.filesystem_id {
+                    if seen.contains(&id) {
+                        continue;
+                    }
+                    seen.push(id);
+                }
+                let mut v = vec![("mount", vol.mount_point.clone())];
+                units.usage(&mut v, vol.used_mb, vol.total_mb, Some(vol.available_mb));
+                opt(&mut v, "fs", vol.file_system.as_ref());
+                opt(&mut v, "name", vol.name.as_ref());
+                out.push(v);
+            }
+        }
+        "display" => {
+            for d in &info.displays {
+                let r = &d.resolution;
+                let mut v = vec![
+                    ("width", r.width.to_string()),
+                    ("height", r.height.to_string()),
+                ];
+                opt(&mut v, "name", d.model.as_ref().or(d.name.as_ref()));
+                opt(&mut v, "vendor", d.manufacturer.as_ref());
+                opt(
+                    &mut v,
+                    "refresh",
+                    r.refresh_rate_hz.map(|hz| format!("{}", hz.round())),
+                );
+                opt(
+                    &mut v,
+                    "inches",
+                    d.diagonal_inches.map(|i| format!("{}", i.round())),
+                );
+                if d.scale_factor > 0.0 && d.scale_factor != 1.0 {
+                    v.push(("scale", format!("{}x", d.scale_factor)));
+                }
+                out.push(v);
+            }
+        }
+        "battery" => {
+            for b in &info.batteries {
+                let state = match b.state {
+                    BatteryState::Charging => "Charging",
+                    BatteryState::Discharging => "Discharging",
+                    BatteryState::Full => "Full",
+                    _ => "",
+                };
+                let mut v = vec![
+                    ("percent", format!("{:.0}", b.charge_percent)),
+                    ("state", state.to_string()),
+                ];
+                opt(&mut v, "model", b.model.as_ref());
+                opt(&mut v, "vendor", b.vendor.as_ref());
+                opt(
+                    &mut v,
+                    "health",
+                    b.health_percent.map(|h| format!("{h:.0}%")),
+                );
+                opt(&mut v, "cycles", b.cycle_count);
+                out.push(v);
+            }
+        }
+        _ => out.push(Vars::new()),
+    }
+    out
+}
+
+fn vendor(raw: &str) -> &str {
+    match raw {
+        "AuthenticAMD" | "AMDisbetter!" => "AMD",
+        "GenuineIntel" | "GenuineIotel" => "Intel",
+        "CentaurHauls" => "Centaur",
+        "HygonGenuine" => "Hygon",
+        "  Shanghai  " => "Zhaoxin",
+        other => other.trim(),
+    }
+}
+
+fn uptime(secs: u64) -> String {
+    let (days, hours, mins) = (secs / 86400, secs % 86400 / 3600, secs % 3600 / 60);
+    let unit = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let mut parts = Vec::new();
+    if days > 0 {
+        parts.push(unit(days, "day"));
+    }
+    if hours > 0 {
+        parts.push(unit(hours, "hour"));
+    }
+    parts.push(unit(mins, "min"));
+    parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uptime_words() {
+        assert_eq!(uptime(59), "0 mins");
+        assert_eq!(uptime(3660), "1 hour, 1 min");
+        assert_eq!(uptime(2 * 86400 + 5 * 60), "2 days, 5 mins");
+    }
+}
