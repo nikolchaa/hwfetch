@@ -39,6 +39,9 @@ pub struct Logo {
     pub colors: Vec<ColorSpec>,
     pub position: Position,
     pub gap: usize,
+    pub image: String,
+    pub protocol: String,
+    pub width: usize,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -84,6 +87,12 @@ pub struct Module {
     pub mounts: Option<Vec<String>>,
     pub char: Option<String>,
     pub symbol: Option<String>,
+    /// Sampling window for the rate modules, in milliseconds.
+    pub interval: Option<u64>,
+    /// Network timeout, in milliseconds.
+    pub timeout: Option<u64>,
+    pub url: Option<String>,
+    pub location: Option<String>,
 }
 
 pub fn default_path() -> Option<PathBuf> {
@@ -147,6 +156,24 @@ mod tests {
         let cfg = Config::deserialize(table).unwrap();
         for name in &cfg.modules {
             assert!(cfg.module.contains_key(name) || name == "break", "{name}");
+        }
+    }
+
+    #[test]
+    fn every_module_is_documented() {
+        let table: toml::Table = DEFAULT.parse().unwrap();
+        let cfg = Config::deserialize(table).unwrap();
+        for name in crate::modules::BUILTIN.iter().filter(|n| **n != "break") {
+            assert!(
+                cfg.module.contains_key(*name),
+                "no [module.{name}] in default-config.toml"
+            );
+        }
+        for name in cfg.module.keys() {
+            assert!(
+                crate::modules::BUILTIN.contains(&name.as_str()),
+                "[module.{name}] isn't a module"
+            );
         }
     }
 

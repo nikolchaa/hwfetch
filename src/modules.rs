@@ -14,23 +14,59 @@ pub const BUILTIN: &[&str] = &[
     "host",
     "kernel",
     "uptime",
+    "packages",
     "shell",
+    "display",
     "de",
+    "wm",
+    "wm_theme",
+    "theme",
+    "icons",
+    "font",
+    "cursor",
     "terminal",
+    "terminal_font",
     "cpu",
     "gpu",
     "memory",
     "swap",
     "disk",
-    "display",
     "battery",
+    "power_adapter",
+    "locale",
+    "local_ip",
+    "loadavg",
+    "processes",
+    "users",
+    "datetime",
+    "terminal_size",
+    "init",
+    "editor",
+    "dns",
+    "brightness",
+    "sound",
+    "bluetooth",
+    "bios",
+    "board",
+    "chassis",
+    "cpu_cache",
+    "wallpaper",
+    "media",
+    "wifi",
+    "cpu_usage",
+    "disk_io",
+    "net_io",
+    "public_ip",
+    "weather",
+    "vulkan",
+    "opengl",
 ];
 
 pub fn section(module: &str) -> Option<Section> {
     Some(match module {
         "os" | "kernel" | "uptime" => Section::Os,
-        "host" => Section::Board,
-        "cpu" => Section::Cpu,
+        "host" | "bios" | "board" | "chassis" => Section::Board,
+        "cpu" | "cpu_cache" => Section::Cpu,
         "gpu" => Section::Gpu,
         "memory" | "swap" => Section::Memory,
         "disk" => Section::Storage,
@@ -233,6 +269,9 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
                     v.push(("freq", ghz(cpu.max_frequency)));
                 }
                 opt(&mut v, "base_freq", cpu.base_frequency.map(ghz));
+                if uses(module, "temp") {
+                    opt(&mut v, "temp", crate::extra::cpu_temp());
+                }
                 out.push(v);
             }
         }
@@ -255,6 +294,13 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
                     gpu.vram_mb.filter(|&m| m > 0).map(|m| units.size(m)),
                 );
                 opt(&mut v, "driver", gpu.driver_version.as_ref());
+                if uses(module, "temp") {
+                    opt(
+                        &mut v,
+                        "temp",
+                        crate::extra::gpu_temp(gpu.pci_bus.as_deref()),
+                    );
+                }
                 out.push(v);
             }
         }
@@ -354,9 +400,29 @@ pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<V
                 out.push(v);
             }
         }
-        _ => out.push(Vars::new()),
+        _ => {
+            if let Some((_, lines)) = info.slow.iter().find(|(n, _)| *n == name) {
+                return lines.clone();
+            }
+            if crate::slow::PROBES.iter().any(|(n, _)| *n == name) {
+                return out;
+            }
+            match crate::extra::inline(name, info, module) {
+                Some(lines) => return lines,
+                None => out.push(Vars::new()),
+            }
+        }
     }
     out
+}
+
+/// Whether the module's label or format mentions `{name}`, for values that
+/// cost something to read.
+fn uses(module: &Module, name: &str) -> bool {
+    let needle = format!("{{{name}}}");
+    [&module.format, &module.label]
+        .iter()
+        .any(|f| f.as_deref().is_some_and(|f| f.contains(&needle)))
 }
 
 fn vendor(raw: &str) -> &str {

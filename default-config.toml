@@ -16,12 +16,20 @@
 # give a [module.<name>] table with a format becomes a line of your own.
 modules = [
     "title", "underline",
-    "os", "host", "kernel", "uptime", "packages", "shell",
-    "de", "wm", "theme", "icons", "font", "cursor", "terminal",
-    "cpu", "gpu", "memory", "swap", "disk", "display", "battery",
+    "os", "host", "kernel", "uptime", "packages", "shell", "display",
+    "de", "wm", "wm_theme", "theme", "icons", "font", "cursor",
+    "terminal", "terminal_font", "cpu", "gpu", "memory", "swap", "disk",
+    "battery", "power_adapter", "locale",
     "break", "palette",
 ]
-# Also available: "wm_theme", "locale", "local_ip".
+# Also available, each with a table below:
+#   local_ip, loadavg, processes, users, datetime, terminal_size, init,
+#   editor, dns, brightness, sound, bluetooth, bios, board, chassis,
+#   cpu_cache, wallpaper, media, wifi
+# These wait on something, so they add time when listed:
+#   cpu_usage, disk_io, net_io (sample for `interval` ms, 200 by default),
+#   public_ip, weather (network, up to `timeout` ms, 1000 by default),
+#   vulkan, opengl (load the graphics driver, 10-50 ms)
 
 [general]
 separator = ": "
@@ -34,6 +42,9 @@ name = "auto"             # a built-in name, a name from ~/.config/hwfetch/logos
 colors = []               # replaces the logo's colours in order, e.g. ["#ff0000", "blue"]
 position = "left"         # left or top
 gap = 3
+image = ""                # a picture to show instead, in terminals that can draw them
+protocol = "auto"         # auto, kitty (kitty, Ghostty, WezTerm, Konsole) or iterm (iTerm2, WezTerm)
+width = 30                # columns the picture takes
 
 [colors]
 title = "bold accent"
@@ -111,12 +122,12 @@ format = "{name}"
 [module.cpu]
 label = "CPU"
 format = "{model} ({threads})[ @ {freq}]"
-# also: {vendor} {cores} {base_freq} {arch}
+# also: {vendor} {cores} {base_freq} {arch} {temp}
 
 [module.gpu]
 label = "GPU"
 format = '{model}[ \[{kind}\]]'
-# also: {vendor} {vram} {driver}
+# also: {vendor} {vram} {driver} {temp}
 
 [module.memory]
 label = "Memory"
@@ -150,6 +161,127 @@ format = "{name}"
 [module.local_ip]
 label = "Local IP[ ({interface})]"
 format = "{ip}[/{prefix}]"
+
+[module.terminal_font]
+label = "Terminal Font"
+format = "{name}[ ({size}pt)]"
+
+[module.power_adapter]
+label = "Power Adapter"
+format = "{state}[ ({watts} W)]"
+
+[module.loadavg]
+label = "Load Average"
+format = "{1m}, {5m}, {15m}"
+
+[module.processes]
+label = "Processes"
+format = "{count}"
+
+[module.users]
+label = "Users"
+format = "{names}"
+
+[module.datetime]
+label = "Date & Time"
+format = "{year}-{month}-{day} {hour}:{minute}:{second}"
+# also: {weekday}
+
+[module.terminal_size]
+label = "Terminal Size"
+format = "{columns} columns x {rows} rows[ ({width}px x {height}px)]"
+
+[module.init]
+label = "Init System"
+format = "{name}[ {version}]"
+
+[module.editor]
+label = "Editor"
+format = "{name}"
+
+[module.dns]
+label = "DNS"
+format = "{servers}"
+
+[module.brightness]
+label = "Brightness[ ({name})]"
+format = "{percent}%"
+
+[module.sound]
+label = "Sound"
+format = "{name}[ {active}]"
+
+[module.bluetooth]
+label = "Bluetooth[ ({name})]"
+format = "{state}"
+
+[module.bios]
+label = "BIOS[ ({mode})]"
+format = "{version}[ ({date})]"
+# also: {vendor} {secure_boot}
+
+[module.board]
+label = "Board"
+format = "[{vendor} ]{product}[ ({version})]"
+
+[module.chassis]
+label = "Chassis"
+format = "{kind}"
+# also: {vendor} {version}
+
+[module.cpu_cache]
+label = "CPU Cache"
+format = "[L1d: {l1d}, ][L1i: {l1i}, ][L2: {l2}, ][L3: {l3}]"
+
+[module.wallpaper]
+label = "Wallpaper"
+format = "{name}"
+
+[module.media]
+label = "Media[ ({player})]"
+format = "{title}[ - {artist}][ ({status})]"
+# also: {album}
+
+[module.wifi]
+label = "Wi-Fi"
+format = "{ssid}[ ({signal}%)]"
+# also: {interface}
+
+[module.cpu_usage]
+label = "CPU Usage"
+format = "{percent}%"
+interval = 200
+
+[module.disk_io]
+label = "Disk IO"
+format = "{read} (R) - {write} (W)"
+interval = 200
+
+[module.net_io]
+label = "Net IO[ ({interface})]"
+format = "{down} (IN) - {up} (OUT)"
+interval = 200
+
+[module.public_ip]
+label = "Public IP"
+format = "{ip}"
+url = "http://ifconfig.me/ip"
+timeout = 1000
+
+[module.weather]
+label = "Weather"
+format = "{condition}, {temp}[ ({location})]"
+location = ""             # empty asks wttr.in to guess from your IP
+timeout = 1000
+
+[module.vulkan]
+label = "Vulkan[ ({device})]"
+format = '{api} - {driver}[ \[{driver_info}\]]'
+
+[module.opengl]
+label = "OpenGL"
+format = "{version}"
+# also: {renderer} {vendor} {glsl}
 
 [module.palette]
 symbol = "   "

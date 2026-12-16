@@ -3,12 +3,14 @@ mod config;
 mod dbus;
 mod desktop;
 mod env;
+mod extra;
 mod format;
 mod gvdb;
 mod info;
 mod logo;
 mod modules;
 mod packages;
+mod slow;
 mod style;
 
 use std::io::Write;
@@ -29,8 +31,14 @@ Options:
   -c, --config <path>   Read this config instead of the default one
   -l, --logo <name>     Use this logo (a built-in name, a file, or `none`)
       --logos           Show every available logo and exit
+      --list-logos      Print the logo names, one per line
+      --list-modules    Print the module names, one per line
+  -s, --modules <list>  Show only these modules, e.g. cpu,gpu,memory
+      --json            Print the values as JSON instead
+      --doctor          Explain what was found, what wasn't and why
       --color <when>    auto, always or never
       --stat            Show how long each part took
+      --watch <seconds> Redraw every few seconds until interrupted
       --print-config    Print the default config with every option
       --gen-config      Write the default config to the config path
   -h, --help            Print this help
@@ -46,6 +54,10 @@ struct Args {
     print_config: bool,
     gen_config: bool,
     stat: bool,
+    modules: Option<String>,
+    json: bool,
+    doctor: bool,
+    watch: Option<std::time::Duration>,
 }
 
 fn parse_args() -> Result<Option<Args>, lexopt::Error> {
@@ -58,10 +70,35 @@ fn parse_args() -> Result<Option<Args>, lexopt::Error> {
             Short('c') | Long("config") => args.config = Some(parser.value()?.into()),
             Short('l') | Long("logo") => args.logo = Some(parser.value()?.string()?),
             Long("logos") => args.gallery = true,
+            Long("list-logos") => {
+                let dir = config::config_dir().map(|d| d.join("logos"));
+                for name in Logo::names() {
+                    println!("{name}");
+                }
+                for logo in logo::user_logos(dir.as_deref()) {
+                    println!("{}", logo.name);
+                }
+                return Ok(None);
+            }
+            Long("list-modules") => {
+                for name in modules::BUILTIN {
+                    println!("{name}");
+                }
+                return Ok(None);
+            }
             Long("color") | Long("colour") => args.color = Some(parser.value()?.string()?),
             Long("print-config") => args.print_config = true,
             Long("gen-config") => args.gen_config = true,
             Long("stat") => args.stat = true,
+            Short('s') | Long("modules") | Long("structure") => {
+                args.modules = Some(parser.value()?.string()?)
+            }
+            Long("json") => args.json = true,
+            Long("doctor") => args.doctor = true,
+            Long("watch") => {
+                let secs: f64 = parser.value()?.parse()?;
+                args.watch = Some(std::time::Duration::from_secs_f64(secs.max(0.1)));
+            }
             Short('h') | Long("help") => {
                 print!("{HELP}");
                 return Ok(None);
@@ -100,8 +137,15 @@ fn run() -> Result<(), String> {
     }
 
     let mut cfg = config::load(args.config.as_deref())?;
-    if let Some(name) = args.logo {
-        cfg.logo.name = name;
+    if let Some(name) = &args.logo {
+        cfg.logo.name = name.clone();
+    }
+    if let Some(list) = &args.modules {
+        cfg.modules = list
+            .split([',', ':'])
+            .map(|m| m.trim().to_ascii_lowercase())
+            .filter(|m| !m.is_empty())
+            .collect();
     }
     let mode = match args.color.as_deref() {
         None | Some("auto") => ColorMode::detect(),
@@ -126,7 +170,30 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let plan = Plan::compile(&cfg)?;
+    let mut start = start;
+    loop {
+        let out = fetch(&cfg, &args, mode, logo_dir.as_deref(), start)?;
+        let Some(every) = args.watch else {
+            let _ = std::io::stdout().lock().write_all(out.as_bytes());
+            return Ok(());
+        };
+        let _ = std::io::stdout()
+            .lock()
+            .write_all(format!("\x1b[H\x1b[2J{out}").as_bytes());
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(every);
+        start = Instant::now();
+    }
+}
+
+fn fetch(
+    cfg: &Config,
+    args: &Args,
+    mode: ColorMode,
+    logo_dir: Option<&std::path::Path>,
+    start: Instant,
+) -> Result<String, String> {
+    let plan = Plan::compile(cfg)?;
     let mut sections = Vec::new();
     let wanted = cfg.modules.iter().filter_map(|m| modules::section(m));
     let logo_os = (cfg.logo.name == "auto").then_some(hwinfo_core::Section::Os);
@@ -139,14 +206,14 @@ fn run() -> Result<(), String> {
     let setup = start.elapsed();
     let mark = Instant::now();
     let has = |m: &str| cfg.modules.iter().any(|x| x == m);
-    let background = Background::start(&has);
+    let background = Background::start(cfg, &has);
     let mut info = info::gather(&sections, args.stat);
     let scan_wall = mark.elapsed();
     info::software(&mut info, &has);
     background.finish(&mut info);
 
     let mark = Instant::now();
-    let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir.as_deref())?;
+    let mut logo = logo::resolve(&cfg.logo.name, info.os.as_ref(), logo_dir)?;
     if let Some(logo) = &mut logo {
         let colors = cfg
             .logo
@@ -166,13 +233,21 @@ fn run() -> Result<(), String> {
         }
     };
 
-    let text = plan.lines(&cfg, &info, accent, mode)?;
-    let mut out = layout(&cfg, logo.as_ref(), &text, mode);
+    if args.json {
+        return Ok(plan.json(cfg, &info) + "\n");
+    }
+    if args.doctor {
+        let config_path = args.config.clone().or_else(config::default_path);
+        return Ok(plan.doctor(cfg, &info, logo.as_ref(), mode, config_path.as_deref()));
+    }
+
+    let text = plan.lines(cfg, &info, accent, mode)?;
+    let mut out = layout(cfg, logo.as_ref(), &text, mode);
     if args.stat {
         let mut rows = vec![("config".to_string(), setup)];
         rows.extend(info.timings.iter().cloned());
         rows.push(("scan, wall time".into(), scan_wall));
-        rows.push(("logo, layout".into(), mark.elapsed()));
+        rows.push(("modules, layout".into(), mark.elapsed()));
         rows.push(("total".into(), start.elapsed()));
         out.push('\n');
         for (name, took) in rows {
@@ -182,17 +257,22 @@ fn run() -> Result<(), String> {
             ));
         }
     }
-    let _ = std::io::stdout().lock().write_all(out.as_bytes());
-    Ok(())
+    Ok(out)
 }
 
 type Job<T> = Option<std::thread::JoinHandle<(T, std::time::Duration)>>;
+
+type SlowJob = (
+    &'static str,
+    std::thread::JoinHandle<(Vec<modules::Vars>, std::time::Duration)>,
+);
 
 /// Software probes that only read files or a socket, run beside the scan.
 struct Background {
     de_version: Job<Option<String>>,
     look: Job<desktop::Look>,
     packages: Job<Vec<(&'static str, u64)>>,
+    slow: Vec<SlowJob>,
 }
 
 fn job<T: Send + 'static>(on: bool, f: fn() -> T) -> Job<T> {
@@ -205,12 +285,25 @@ fn job<T: Send + 'static>(on: bool, f: fn() -> T) -> Job<T> {
 }
 
 impl Background {
-    fn start(has: &dyn Fn(&str) -> bool) -> Background {
+    fn start(cfg: &Config, has: &dyn Fn(&str) -> bool) -> Background {
+        let slow = slow::PROBES
+            .iter()
+            .filter(|(name, _)| has(name))
+            .map(|&(name, probe)| {
+                let module = cfg.module.get(name).cloned().unwrap_or_default();
+                let handle = std::thread::spawn(move || {
+                    let start = Instant::now();
+                    (probe(&module), start.elapsed())
+                });
+                (name, handle)
+            })
+            .collect();
         Background {
+            slow,
             de_version: job(has("de"), env::desktop_version),
             look: job(
                 cfg!(unix)
-                    && ["theme", "icons", "font", "cursor", "wm_theme"]
+                    && ["theme", "icons", "font", "cursor", "wm_theme", "wallpaper"]
                         .iter()
                         .any(|m| has(m)),
                 desktop::look,
@@ -228,6 +321,12 @@ impl Background {
         info.desktop_version = take(self.de_version, "de version", info).flatten();
         info.look = take(self.look, "theme, icons, font", info);
         info.packages = take(self.packages, "packages", info).unwrap_or_default();
+        for (name, handle) in self.slow {
+            if let Ok((lines, took)) = handle.join() {
+                info.timings.push((name.into(), took));
+                info.slow.push((name, lines));
+            }
+        }
     }
 }
 
@@ -255,7 +354,189 @@ struct Step {
 
 struct Plan(Vec<Step>);
 
+/// One printed line before styling.
+struct Line {
+    label: Option<String>,
+    text: Option<String>,
+    values: modules::Vars,
+    missing: Option<String>,
+}
+
+const LAYOUT: [&str; 3] = ["break", "underline", "palette"];
+
+/// Why a module came back empty, for `--doctor`.
+fn empty_reason(module: &str) -> &'static str {
+    match module {
+        "host" | "bios" | "board" | "chassis" => {
+            "no DMI information (common in containers and some VMs)"
+        }
+        "packages" => "no supported package database was found",
+        "battery" => "no battery reported",
+        "power_adapter" => "no mains adapter under /sys/class/power_supply",
+        "brightness" => "no backlight under /sys/class/backlight",
+        "wifi" => "NetworkManager reports no active Wi-Fi connection",
+        "media" => "no MPRIS media player is running",
+        "terminal_font" => "the terminal isn't one hwfetch knows, or its config couldn't be read",
+        "theme" | "icons" | "font" | "cursor" | "wm_theme" | "wallpaper" => {
+            "no settings found for this desktop ($XDG_CURRENT_DESKTOP)"
+        }
+        "de" => "$XDG_CURRENT_DESKTOP isn't set",
+        "wm" => "no known window manager for this desktop",
+        "swap" => "no swap is configured",
+        "display" => "no connected display was found",
+        "gpu" => "no GPU was found",
+        "vulkan" => "no Vulkan loader or driver is installed",
+        "opengl" => "no EGL/OpenGL driver could be loaded",
+        "public_ip" | "weather" => "the request failed or timed out",
+        "local_ip" => "no interface that is up has an IPv4 address",
+        "terminal_size" => "standard output isn't a terminal",
+        "users" => "logind reports no sessions",
+        "sound" => "no sound cards in /proc/asound",
+        "bluetooth" => "no Bluetooth adapter",
+        _ => "this system doesn't report it",
+    }
+}
+
 impl Plan {
+    fn entries(&self, step: &Step, info: &info::Info, units: &modules::Units) -> Vec<Line> {
+        modules::collect(&step.name, info, &step.module, units)
+            .into_iter()
+            .map(|values| {
+                let get = |k: &str| {
+                    values
+                        .iter()
+                        .find(|(n, _)| *n == k)
+                        .map(|(_, v)| v.as_str())
+                };
+                let text = step.format.as_ref().and_then(|f| f.render(&get));
+                let label = step
+                    .label
+                    .as_ref()
+                    .and_then(|l| l.render(&get))
+                    .filter(|l| !l.is_empty());
+                let missing = match (&text, &step.format) {
+                    (None, Some(f)) => f
+                        .required()
+                        .into_iter()
+                        .find(|k| get(k).is_none_or(str::is_empty))
+                        .map(str::to_string),
+                    _ => None,
+                };
+                Line {
+                    label,
+                    text,
+                    values,
+                    missing,
+                }
+            })
+            .collect()
+    }
+
+    fn json(&self, cfg: &Config, info: &info::Info) -> String {
+        use serde_json::{json, Map, Value};
+        let units = modules::Units::new(cfg);
+        let mut out = Vec::new();
+        for step in self.0.iter().filter(|s| !LAYOUT.contains(&s.name.as_str())) {
+            for line in self.entries(step, info, &units) {
+                let values: Map<String, Value> = line
+                    .values
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), Value::String(v.clone())))
+                    .collect();
+                out.push(json!({
+                    "module": step.name,
+                    "label": line.label,
+                    "text": line.text,
+                    "values": values,
+                }));
+            }
+        }
+        serde_json::to_string_pretty(&out).unwrap_or_default()
+    }
+
+    fn doctor(
+        &self,
+        cfg: &Config,
+        info: &info::Info,
+        logo: Option<&Logo>,
+        mode: ColorMode,
+        config: Option<&std::path::Path>,
+    ) -> String {
+        let units = modules::Units::new(cfg);
+        let mut out = String::new();
+        let mut row = |a: &str, b: &str| out.push_str(&format!("{a:<10}{b}\n"));
+        row(
+            "config",
+            &match config {
+                Some(p) if p.exists() => p.display().to_string(),
+                Some(p) => format!("{} (not there, using the defaults)", p.display()),
+                None => "no config directory, using the defaults".into(),
+            },
+        );
+        let logo_note = match (logo, cfg.logo.name.as_str()) {
+            (Some(l), "auto") => format!(
+                "{} (picked for {})",
+                l.name,
+                info.os
+                    .as_ref()
+                    .map(|o| o
+                        .distribution_id
+                        .clone()
+                        .unwrap_or_else(|| o.family.clone()))
+                    .unwrap_or_else(|| "an unknown OS".into())
+            ),
+            (Some(l), _) => l.name.clone(),
+            (None, _) => "none".into(),
+        };
+        row("logo", &logo_note);
+        row(
+            "colours",
+            match mode {
+                ColorMode::Truecolor => "24-bit",
+                ColorMode::Ansi256 => "256 colours",
+                ColorMode::Off => "off",
+            },
+        );
+        out.push_str("\nmodules\n");
+        let timing = |name: &str| {
+            info.timings
+                .iter()
+                .find(|(n, _)| n == name || n.starts_with(&format!("{name} ")))
+                .map(|(_, t)| format!(" [{:.2} ms]", t.as_secs_f64() * 1000.0))
+                .unwrap_or_default()
+        };
+        for step in self.0.iter().filter(|s| !LAYOUT.contains(&s.name.as_str())) {
+            let lines = self.entries(step, info, &units);
+            let shown = lines.iter().filter(|l| l.text.is_some()).count();
+            let name = &step.name;
+            let t = timing(name);
+            if lines.is_empty() {
+                out.push_str(&format!("  empty   {name:<15}{}{t}\n", empty_reason(name)));
+            } else if shown == 0 {
+                let why = lines
+                    .iter()
+                    .find_map(|l| l.missing.clone())
+                    .map(|k| format!("the format needs {{{k}}}, which this system doesn't report"))
+                    .unwrap_or_else(|| "the format produced nothing".into());
+                out.push_str(&format!("  hidden  {name:<15}{why}{t}\n"));
+            } else {
+                let what = if lines.len() == 1 {
+                    "1 line".into()
+                } else {
+                    format!("{shown} lines")
+                };
+                out.push_str(&format!("  ok      {name:<15}{what}{t}\n"));
+            }
+        }
+        if !info.warnings.is_empty() {
+            out.push_str("\nhardware scan\n");
+            for w in &info.warnings {
+                out.push_str(&format!("  - {w}\n"));
+            }
+        }
+        out
+    }
+
     fn compile(cfg: &Config) -> Result<Plan, String> {
         let mut steps = Vec::new();
         for name in &cfg.modules {
@@ -366,6 +647,23 @@ impl Plan {
 }
 
 fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -> String {
+    let picture = (!cfg.logo.image.is_empty() && cfg.logo.name != "none")
+        .then(|| logo::image(&cfg.logo.image, &cfg.logo.protocol, cfg.logo.width))
+        .flatten();
+    if let Some(img) = picture {
+        let mut out = img.escape.clone();
+        if img.cursor_below {
+            out.push_str(&format!("\r\x1b[{}A", img.rows));
+        }
+        let gap = " ".repeat(cfg.logo.gap);
+        for i in 0..img.rows.max(text.len()) {
+            if let Some(t) = text.get(i) {
+                out.push_str(&format!("\x1b[{}C{gap}{t}", img.columns));
+            }
+            out.push('\n');
+        }
+        return out;
+    }
     let art = logo.map(|l| l.render(mode)).unwrap_or_default();
     let mut out = String::new();
     let mut push = |line: &str| {

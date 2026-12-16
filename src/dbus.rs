@@ -1,75 +1,179 @@
-//! Just enough of the D-Bus wire protocol to read one string property from
-//! the session bus. GNOME only publishes its full version there.
+//! A small D-Bus client: one connection to a bus, method calls, and a reader
+//! for every type a reply can carry. Nothing waits longer than 50 ms.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-pub fn string_property(dest: &str, path: &str, iface: &str, prop: &str) -> Option<String> {
-    let mut stream = UnixStream::connect(session_bus()?).ok()?;
-    stream
-        .set_read_timeout(Some(Duration::from_millis(50)))
-        .ok()?;
-    stream
-        .set_write_timeout(Some(Duration::from_millis(50)))
-        .ok()?;
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Str(String),
+    Bool(bool),
+    Int(i64),
+    Uint(u64),
+    Double(f64),
+    Array(Vec<Value>),
+    Dict(Vec<(Value, Value)>),
+    Struct(Vec<Value>),
+}
 
-    let uid = unsafe { libc::getuid() }.to_string();
-    let hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
-    let mut out = format!("\0AUTH EXTERNAL {hex}\r\nBEGIN\r\n").into_bytes();
-
-    let bus = "org.freedesktop.DBus";
-    out.extend(call(1, "/org/freedesktop/DBus", bus, "Hello", bus, "", &[]));
-    let mut body = Vec::new();
-    put_str(&mut body, iface);
-    put_str(&mut body, prop);
-    out.extend(call(
-        2,
-        path,
-        "org.freedesktop.DBus.Properties",
-        "Get",
-        dest,
-        "ss",
-        &body,
-    ));
-    stream.write_all(&out).ok()?;
-
-    let mut buf = Vec::new();
-    let mut chunk = [0; 4096];
-    loop {
-        let n = stream.read(&mut chunk).ok()?;
-        if n == 0 {
-            return None;
+impl Value {
+    pub fn str(&self) -> Option<&str> {
+        match self {
+            Value::Str(s) => Some(s),
+            _ => None,
         }
-        buf.extend_from_slice(&chunk[..n]);
-        // Skip the "OK <guid>\r\n" line that answers the AUTH.
-        let Some(start) = buf.windows(2).position(|w| w == b"\r\n").map(|i| i + 2) else {
-            continue;
-        };
-        let mut at = start;
-        while let Some((msg_type, reply_to, body, len)) = message(&buf[at..]) {
-            if reply_to == Some(2) {
-                return (msg_type == 2).then(|| variant_string(body)).flatten();
-            }
-            at += len;
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        match self {
+            Value::Dict(entries) => entries
+                .iter()
+                .find(|(k, _)| k.str() == Some(key))
+                .map(|(_, v)| v),
+            _ => None,
         }
     }
 }
 
-fn session_bus() -> Option<String> {
-    if let Ok(addr) = std::env::var("DBUS_SESSION_BUS_ADDRESS") {
-        for part in addr.split(';') {
-            if let Some(rest) = part.strip_prefix("unix:") {
-                for kv in rest.split(',') {
-                    if let Some(p) = kv.strip_prefix("path=") {
-                        return Some(p.to_string());
-                    }
+pub struct Bus {
+    stream: UnixStream,
+    serial: u32,
+    buf: Vec<u8>,
+}
+
+pub enum Kind {
+    Session,
+    System,
+}
+
+impl Bus {
+    pub fn connect(kind: Kind) -> Option<Bus> {
+        let path = match kind {
+            Kind::Session => session_address()?,
+            Kind::System => std::env::var("DBUS_SYSTEM_BUS_ADDRESS")
+                .ok()
+                .and_then(|a| unix_path(&a))
+                .unwrap_or_else(|| "/run/dbus/system_bus_socket".into()),
+        };
+        let stream = UnixStream::connect(path).ok()?;
+        stream
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .ok()?;
+        stream
+            .set_write_timeout(Some(Duration::from_millis(50)))
+            .ok()?;
+        let uid = unsafe { libc::getuid() }.to_string();
+        let hex: String = uid.bytes().map(|b| format!("{b:02x}")).collect();
+        let mut bus = Bus {
+            stream,
+            serial: 0,
+            buf: Vec::new(),
+        };
+        let mut out = format!("\0AUTH EXTERNAL {hex}\r\nBEGIN\r\n").into_bytes();
+        let dbus = "org.freedesktop.DBus";
+        out.extend(bus.message("/org/freedesktop/DBus", dbus, "Hello", dbus, "", &[]));
+        bus.stream.write_all(&out).ok()?;
+        let (ok, ..) = bus.reply(1)?;
+        ok.then_some(bus)
+    }
+
+    fn message(
+        &mut self,
+        path: &str,
+        iface: &str,
+        member: &str,
+        dest: &str,
+        sig: &str,
+        body: &[u8],
+    ) -> Vec<u8> {
+        self.serial += 1;
+        encode_call(self.serial, path, iface, member, dest, sig, body)
+    }
+
+    /// Calls a method with string arguments and returns the reply's values.
+    pub fn call(
+        &mut self,
+        dest: &str,
+        path: &str,
+        iface: &str,
+        member: &str,
+        args: &[&str],
+    ) -> Option<Vec<Value>> {
+        let mut body = Vec::new();
+        for a in args {
+            put_str(&mut body, a);
+        }
+        let sig = "s".repeat(args.len());
+        let msg = self.message(path, iface, member, dest, &sig, &body);
+        self.stream.write_all(&msg).ok()?;
+        let (ok, sig, body) = self.reply(self.serial)?;
+        if !ok {
+            return None;
+        }
+        let mut r = Reader { data: &body, at: 0 };
+        let mut values = Vec::new();
+        let mut sig = sig.as_bytes();
+        while !sig.is_empty() {
+            let (one, rest) = split_type(sig)?;
+            values.push(r.value(one)?);
+            sig = rest;
+        }
+        Some(values)
+    }
+
+    pub fn property(&mut self, dest: &str, path: &str, iface: &str, name: &str) -> Option<Value> {
+        self.call(
+            dest,
+            path,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            &[iface, name],
+        )?
+        .pop()
+    }
+
+    /// Waits for the reply to `serial`: whether it succeeded, its signature and body.
+    fn reply(&mut self, serial: u32) -> Option<(bool, String, Vec<u8>)> {
+        let mut chunk = [0; 8192];
+        loop {
+            // The answer to AUTH is one "OK <guid>" line ahead of the messages.
+            if self.buf.starts_with(b"OK") {
+                if let Some(end) = self.buf.windows(2).position(|w| w == b"\r\n") {
+                    self.buf.drain(..end + 2);
                 }
             }
+            while let Some(msg) = parse_message(&self.buf) {
+                let len = msg.len;
+                let found = (msg.reply_to == Some(serial))
+                    .then(|| (msg.kind == 2, msg.sig.clone(), msg.body.to_vec()));
+                self.buf.drain(..len);
+                if found.is_some() {
+                    return found;
+                }
+            }
+            let n = self.stream.read(&mut chunk).ok()?;
+            if n == 0 {
+                return None;
+            }
+            self.buf.extend_from_slice(&chunk[..n]);
         }
     }
-    let dir = std::env::var("XDG_RUNTIME_DIR").ok()?;
-    Some(format!("{dir}/bus"))
+}
+
+fn unix_path(addr: &str) -> Option<String> {
+    addr.split(';').find_map(|part| {
+        part.strip_prefix("unix:")?
+            .split(',')
+            .find_map(|kv| kv.strip_prefix("path=").map(str::to_string))
+    })
+}
+
+fn session_address() -> Option<String> {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS")
+        .ok()
+        .and_then(|a| unix_path(&a))
+        .or_else(|| Some(format!("{}/bus", std::env::var("XDG_RUNTIME_DIR").ok()?)))
 }
 
 fn pad(buf: &mut Vec<u8>, align: usize) {
@@ -85,7 +189,7 @@ fn put_str(buf: &mut Vec<u8>, s: &str) {
     buf.push(0);
 }
 
-fn call(
+fn encode_call(
     serial: u32,
     path: &str,
     iface: &str,
@@ -113,7 +217,6 @@ fn call(
     if !sig.is_empty() {
         field(8, b'g', sig);
     }
-
     let mut msg = vec![b'l', 1, 0, 1];
     msg.extend((body.len() as u32).to_le_bytes());
     msg.extend(serial.to_le_bytes());
@@ -124,59 +227,172 @@ fn call(
     msg
 }
 
-fn u32_at(buf: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(buf.get(at..at + 4)?.try_into().ok()?))
+struct Message<'a> {
+    kind: u8,
+    reply_to: Option<u32>,
+    sig: String,
+    body: &'a [u8],
+    len: usize,
 }
 
-/// Type, reply serial, body and total length of the first complete message.
-fn message(buf: &[u8]) -> Option<(u8, Option<u32>, &[u8], usize)> {
+fn parse_message(buf: &[u8]) -> Option<Message<'_>> {
     if buf.first() != Some(&b'l') {
         return None;
     }
     let body_len = u32_at(buf, 4)? as usize;
     let fields_len = u32_at(buf, 12)? as usize;
     let header_end = (16 + fields_len).div_ceil(8) * 8;
-    let total = header_end + body_len;
-    if buf.len() < total {
+    let len = header_end + body_len;
+    if buf.len() < len {
         return None;
     }
-
-    let mut reply_to = None;
-    let mut at = 16;
-    while at < 16 + fields_len {
-        at = at.div_ceil(8) * 8;
-        let code = *buf.get(at)?;
-        let sig_len = *buf.get(at + 1)? as usize;
-        let kind = *buf.get(at + 2)?;
-        at += 3 + sig_len;
-        match kind {
-            b'u' => {
-                at = at.div_ceil(4) * 4;
-                if code == 5 {
-                    reply_to = u32_at(buf, at);
-                }
-                at += 4;
-            }
-            b's' | b'o' => {
-                at = at.div_ceil(4) * 4;
-                at += 4 + u32_at(buf, at)? as usize + 1;
-            }
-            b'g' => at += 1 + *buf.get(at)? as usize + 1,
-            _ => return None,
+    let mut r = Reader {
+        data: buf.get(..16 + fields_len)?,
+        at: 16,
+    };
+    let (mut reply_to, mut sig) = (None, String::new());
+    while r.at < 16 + fields_len {
+        r.align(8);
+        let code = r.byte()?;
+        let field_sig = r.signature()?;
+        match (code, r.value(field_sig.as_bytes())?) {
+            (5, Value::Uint(n)) => reply_to = Some(n as u32),
+            (8, Value::Str(s)) => sig = s,
+            _ => {}
         }
     }
-    Some((buf[1], reply_to, &buf[header_end..total], total))
+    Some(Message {
+        kind: buf[1],
+        reply_to,
+        sig,
+        body: &buf[header_end..len],
+        len,
+    })
 }
 
-/// A body holding one variant that holds a string.
-fn variant_string(body: &[u8]) -> Option<String> {
-    let sig_len = *body.first()? as usize;
-    if body.get(1..1 + sig_len)? != b"s" {
-        return None;
+fn u32_at(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The first complete type in a signature and what follows it.
+fn split_type(sig: &[u8]) -> Option<(&[u8], &[u8])> {
+    let end = match sig.first()? {
+        b'a' => 1 + split_type(&sig[1..])?.0.len(),
+        open @ (b'(' | b'{') => {
+            let close = if *open == b'(' { b')' } else { b'}' };
+            let mut at = 1;
+            while *sig.get(at)? != close {
+                at += split_type(&sig[at..])?.0.len();
+            }
+            at + 1
+        }
+        _ => 1,
+    };
+    Some(sig.split_at(end))
+}
+
+struct Reader<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn align(&mut self, n: usize) {
+        self.at = self.at.div_ceil(n) * n;
     }
-    let at = (1 + sig_len + 1).div_ceil(4) * 4;
-    let len = u32_at(body, at)? as usize;
-    String::from_utf8(body.get(at + 4..at + 4 + len)?.to_vec()).ok()
+
+    fn byte(&mut self) -> Option<u8> {
+        let b = *self.data.get(self.at)?;
+        self.at += 1;
+        Some(b)
+    }
+
+    fn fixed<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.align(N);
+        let b = self.data.get(self.at..self.at + N)?.try_into().ok()?;
+        self.at += N;
+        Some(b)
+    }
+
+    fn signature(&mut self) -> Option<String> {
+        let len = self.byte()? as usize;
+        let s = std::str::from_utf8(self.data.get(self.at..self.at + len)?).ok()?;
+        self.at += len + 1;
+        Some(s.to_string())
+    }
+
+    fn value(&mut self, sig: &[u8]) -> Option<Value> {
+        Some(match sig.first()? {
+            b'y' => Value::Uint(self.byte()? as u64),
+            b'b' => Value::Bool(u32::from_le_bytes(self.fixed()?) != 0),
+            b'n' => Value::Int(i16::from_le_bytes(self.fixed()?) as i64),
+            b'q' => Value::Uint(u16::from_le_bytes(self.fixed()?) as u64),
+            b'i' => Value::Int(i32::from_le_bytes(self.fixed()?) as i64),
+            b'u' | b'h' => Value::Uint(u32::from_le_bytes(self.fixed()?) as u64),
+            b'x' => Value::Int(i64::from_le_bytes(self.fixed()?)),
+            b't' => Value::Uint(u64::from_le_bytes(self.fixed()?)),
+            b'd' => Value::Double(f64::from_le_bytes(self.fixed()?)),
+            b's' | b'o' => {
+                let len = u32::from_le_bytes(self.fixed()?) as usize;
+                let s = std::str::from_utf8(self.data.get(self.at..self.at + len)?).ok()?;
+                self.at += len + 1;
+                Value::Str(s.to_string())
+            }
+            b'g' => Value::Str(self.signature()?),
+            b'v' => {
+                let inner = self.signature()?;
+                self.value(inner.as_bytes())?
+            }
+            b'a' => {
+                let len = u32::from_le_bytes(self.fixed()?) as usize;
+                let elem = &sig[1..];
+                self.align(match elem.first()? {
+                    b'x' | b't' | b'd' | b'(' | b'{' => 8,
+                    b'n' | b'q' => 2,
+                    b'y' | b'g' | b'v' => 1,
+                    _ => 4,
+                });
+                let end = self.at + len;
+                let dict = elem.first() == Some(&b'{');
+                let (mut items, mut pairs) = (Vec::new(), Vec::new());
+                while self.at < end {
+                    match self.value(elem)? {
+                        Value::Struct(mut kv) if dict && kv.len() == 2 => {
+                            let val = kv.pop()?;
+                            pairs.push((kv.pop()?, val));
+                        }
+                        v => items.push(v),
+                    }
+                }
+                self.at = end;
+                if dict {
+                    Value::Dict(pairs)
+                } else {
+                    Value::Array(items)
+                }
+            }
+            b'(' | b'{' => {
+                self.align(8);
+                let mut inner = &sig[1..sig.len() - 1];
+                let mut fields = Vec::new();
+                while !inner.is_empty() {
+                    let (one, rest) = split_type(inner)?;
+                    fields.push(self.value(one)?);
+                    inner = rest;
+                }
+                Value::Struct(fields)
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// One string property from the session bus.
+pub fn string_property(dest: &str, path: &str, iface: &str, prop: &str) -> Option<String> {
+    let mut bus = Bus::connect(Kind::Session)?;
+    bus.property(dest, path, iface, prop)?
+        .str()
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -185,14 +401,31 @@ mod tests {
 
     #[test]
     fn round_trips_a_call() {
-        let msg = call(7, "/a", "b.c", "D", "e.f", "", &[]);
-        let (kind, reply_to, body, len) = message(&msg).unwrap();
-        assert_eq!((kind, reply_to, body.len(), len), (1, None, 0, msg.len()));
+        let msg = encode_call(7, "/a", "b.c", "D", "e.f", "", &[]);
+        let parsed = parse_message(&msg).unwrap();
+        assert_eq!(
+            (parsed.kind, parsed.reply_to, parsed.len),
+            (1, None, msg.len())
+        );
     }
 
     #[test]
-    fn reads_a_variant_string() {
-        let body = [1, b's', 0, 0, 4, 0, 0, 0, b'5', b'1', b'.', b'1', 0];
-        assert_eq!(variant_string(&body).as_deref(), Some("51.1"));
+    fn splits_types() {
+        assert_eq!(split_type(b"a{sv}s").unwrap(), (&b"a{sv}"[..], &b"s"[..]));
+        assert_eq!(split_type(b"(si)u").unwrap(), (&b"(si)"[..], &b"u"[..]));
+    }
+
+    #[test]
+    fn reads_a_dict_of_variants() {
+        let mut entry = Vec::new();
+        put_str(&mut entry, "title");
+        entry.extend([1, b's', 0]);
+        put_str(&mut entry, "Song");
+        let mut body = (entry.len() as u32).to_le_bytes().to_vec();
+        pad(&mut body, 8);
+        body.extend(entry);
+        let mut r = Reader { data: &body, at: 0 };
+        let v = r.value(b"a{sv}").unwrap();
+        assert_eq!(v.get("title").and_then(Value::str), Some("Song"));
     }
 }

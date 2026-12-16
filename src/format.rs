@@ -24,6 +24,17 @@ impl Template {
         let mut out = String::new();
         eval(&self.0, get, &mut out).then_some(out)
     }
+
+    /// Placeholders outside any `[ ]`: the ones a line can't do without.
+    pub fn required(&self) -> Vec<&str> {
+        self.0
+            .iter()
+            .filter_map(|n| match n {
+                Node::Var(v) => Some(v.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 fn parse_nodes(

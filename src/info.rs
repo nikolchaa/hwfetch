@@ -29,6 +29,8 @@ pub struct Info {
     pub local_ip: Option<env::LocalIp>,
     pub terminal: Option<String>,
     pub timings: Vec<(String, Duration)>,
+    pub slow: Vec<(&'static str, Vec<crate::modules::Vars>)>,
+    pub warnings: Vec<String>,
 }
 
 pub fn gather(sections: &[Section], stat: bool) -> Info {
@@ -39,6 +41,7 @@ pub fn gather(sections: &[Section], stat: bool) -> Info {
     info.timings.push(("user, host".into(), start.elapsed()));
 
     for (section, scan, took) in scan(sections, stat) {
+        info.warnings.extend(scan.scan.warnings.iter().cloned());
         merge(&mut info, scan);
         info.timings.push((section, took));
     }

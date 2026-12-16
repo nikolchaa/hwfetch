@@ -8,6 +8,7 @@ pub struct Look {
     pub cursor: Option<String>,
     pub cursor_size: Option<String>,
     pub wm_theme: Option<String>,
+    pub wallpaper: Option<String>,
     pub toolkit: Option<&'static str>,
 }
 
@@ -64,15 +65,17 @@ pub fn look() -> Look {
 }
 
 /// A setting as (schema, dconf directory, key).
-type Key = (&'static str, &'static str, &'static str);
+type Key<'a> = (&'a str, &'a str, &'a str);
 
 struct Keys {
-    theme: Key,
-    icons: Key,
-    font: Key,
-    cursor: Key,
-    cursor_size: Key,
-    wm_theme: Key,
+    theme: Key<'static>,
+    icons: Key<'static>,
+    font: Key<'static>,
+    cursor: Key<'static>,
+    cursor_size: Key<'static>,
+    wm_theme: Key<'static>,
+    wallpaper: Key<'static>,
+    wallpaper_dark: Option<Key<'static>>,
 }
 
 const GNOME_IFACE: (&str, &str) = (
@@ -90,6 +93,16 @@ const GNOME: Keys = Keys {
         "/org/gnome/desktop/wm/preferences/",
         "theme",
     ),
+    wallpaper: (
+        "org.gnome.desktop.background",
+        "/org/gnome/desktop/background/",
+        "picture-uri",
+    ),
+    wallpaper_dark: Some((
+        "org.gnome.desktop.background",
+        "/org/gnome/desktop/background/",
+        "picture-uri-dark",
+    )),
 };
 
 const CINNAMON_IFACE: (&str, &str) = (
@@ -107,6 +120,12 @@ const CINNAMON: Keys = Keys {
         "/org/cinnamon/desktop/wm/preferences/",
         "theme",
     ),
+    wallpaper: (
+        "org.cinnamon.desktop.background",
+        "/org/cinnamon/desktop/background/",
+        "picture-uri",
+    ),
+    wallpaper_dark: None,
 };
 
 const MATE_IFACE: (&str, &str) = ("org.mate.interface", "/org/mate/desktop/interface/");
@@ -125,6 +144,12 @@ const MATE: Keys = Keys {
         "/org/mate/marco/general/",
         "theme",
     ),
+    wallpaper: (
+        "org.mate.background",
+        "/org/mate/desktop/background/",
+        "picture-filename",
+    ),
+    wallpaper_dark: None,
 };
 
 /// dconf databases in the order the profile lists them, then the compiled
@@ -161,7 +186,7 @@ impl Settings {
     }
 
     /// The value and its GVariant type.
-    fn get(&mut self, (schema, dir, key): Key) -> Option<(Vec<u8>, String)> {
+    fn get(&mut self, (schema, dir, key): Key<'_>) -> Option<(Vec<u8>, String)> {
         use crate::gvdb::{schema_default, variant, Table};
 
         let path = format!("{dir}{key}");
@@ -187,7 +212,7 @@ impl Settings {
         Some((schema_default(tuple, &inner)?, inner))
     }
 
-    fn string(&mut self, key: Key) -> Option<String> {
+    fn string(&mut self, key: Key<'_>) -> Option<String> {
         let (value, kind) = self.get(key)?;
         (kind == "s")
             .then(|| crate::gvdb::string(&value))
@@ -195,9 +220,17 @@ impl Settings {
             .filter(|s| !s.is_empty())
     }
 
-    fn int(&mut self, key: Key) -> Option<i32> {
+    fn int(&mut self, key: Key<'_>) -> Option<i32> {
         let (value, kind) = self.get(key)?;
         (kind == "i").then(|| crate::gvdb::int32(&value)).flatten()
+    }
+
+    #[cfg(unix)]
+    fn bool(&mut self, key: Key<'_>) -> Option<bool> {
+        let (value, kind) = self.get(key)?;
+        (kind == "b")
+            .then(|| value.first().map(|&b| b != 0))
+            .flatten()
     }
 }
 
@@ -214,8 +247,43 @@ fn gsettings(keys: &Keys) -> Look {
             .filter(|&n| n > 0)
             .map(|n| n.to_string()),
         wm_theme: s.string(keys.wm_theme),
+        wallpaper: {
+            let dark = s
+                .string((GNOME_IFACE.0, GNOME_IFACE.1, "color-scheme"))
+                .as_deref()
+                == Some("prefer-dark");
+            let uri = match keys.wallpaper_dark {
+                Some(k) if dark => s.string(k).or_else(|| s.string(keys.wallpaper)),
+                _ => s.string(keys.wallpaper),
+            };
+            uri.as_deref().and_then(file_name)
+        },
         toolkit: Some("GTK"),
     }
+}
+
+/// The last path component of a file URI or path, percent-decoded.
+fn file_name(uri: &str) -> Option<String> {
+    let path = uri.strip_prefix("file://").unwrap_or(uri);
+    let name = path.rsplit('/').next().filter(|n| !n.is_empty())?;
+    let bytes = name.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match (bytes[i], bytes.get(i + 1..i + 3)) {
+            (b'%', Some(hex)) => match u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16) {
+                Ok(b) => {
+                    out.push(b);
+                    i += 3;
+                    continue;
+                }
+                Err(_) => out.push(b'%'),
+            },
+            (b, _) => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8(out).ok()
 }
 
 /// "Adwaita Sans 11" into ("Adwaita Sans", "11").
@@ -292,6 +360,10 @@ fn kde() -> Look {
         wm_theme: find(&kwin, "org.kde.kdecoration2", "theme")
             .map(|t| t.rsplit('.').next().unwrap_or(&t).to_string())
             .or(Some("Breeze".into())),
+        wallpaper: ini(&dir.join("plasma-org.kde.plasma.desktop-appletsrc"))
+            .iter()
+            .find(|(s, k, _)| k == "Image" && s.ends_with("[Wallpaper][org.kde.image][General]"))
+            .and_then(|(.., v)| file_name(v)),
         toolkit: Some("Qt"),
     }
 }
@@ -312,8 +384,100 @@ fn gtk_ini() -> Look {
         cursor: get("gtk-cursor-theme-name"),
         cursor_size: get("gtk-cursor-theme-size"),
         wm_theme: None,
+        wallpaper: None,
         toolkit: (!entries.is_empty()).then_some("GTK"),
     }
+}
+
+/// The terminal's font and size, from wherever that terminal keeps it.
+#[cfg(unix)]
+pub fn terminal_font() -> Option<(String, Option<String>)> {
+    let var = |k: &str| std::env::var_os(k).is_some();
+    let terminal = crate::env::terminal().unwrap_or_default().to_lowercase();
+    let config = config_dir()?;
+    if var("KITTY_WINDOW_ID") || terminal.contains("kitty") {
+        let text = std::fs::read_to_string(config.join("kitty/kitty.conf")).unwrap_or_default();
+        let get = |key: &str| {
+            text.lines()
+                .rev()
+                .filter_map(|l| l.trim().strip_prefix(key))
+                .find(|rest| rest.starts_with(char::is_whitespace))
+                .map(|rest| rest.trim().to_string())
+        };
+        return Some((
+            get("font_family").unwrap_or("monospace".into()),
+            Some(get("font_size").unwrap_or("11".into())),
+        ));
+    }
+    if var("ALACRITTY_WINDOW_ID") || var("ALACRITTY_SOCKET") || terminal.contains("alacritty") {
+        let text =
+            std::fs::read_to_string(config.join("alacritty/alacritty.toml")).unwrap_or_default();
+        let table: toml::Table = text.parse().unwrap_or_default();
+        let font = table.get("font");
+        let family = font
+            .and_then(|f| f.get("normal"))
+            .and_then(|n| n.get("family"))
+            .and_then(|f| f.as_str())
+            .unwrap_or("monospace");
+        let size = font
+            .and_then(|f| f.get("size"))
+            .and_then(|s| s.as_float().or(s.as_integer().map(|i| i as f64)));
+        return Some((family.to_string(), Some(size.unwrap_or(11.25).to_string())));
+    }
+    if std::env::var("TERM").is_ok_and(|t| t.starts_with("foot")) || terminal.contains("foot") {
+        let font = find(&ini(&config.join("foot/foot.ini")), "main", "font")
+            .unwrap_or("monospace:size=8".into());
+        let first = font.split(',').next().unwrap_or_default();
+        let (name, opts) = first.split_once(':').unwrap_or((first, ""));
+        let size = opts
+            .split(':')
+            .find_map(|o| o.strip_prefix("size="))
+            .map(str::to_string);
+        return Some((name.to_string(), size));
+    }
+    if var("KONSOLE_VERSION") || terminal.contains("konsole") {
+        let rc = ini(&config.join("konsolerc"));
+        let profile = find(&rc, "Desktop Entry", "DefaultProfile");
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))?;
+        let font = profile
+            .and_then(|p| find(&ini(&data.join("konsole").join(p)), "Appearance", "Font"))
+            .or_else(|| find(&ini(&config.join("kdeglobals")), "General", "fixed"))
+            .unwrap_or("Hack,10".into());
+        let mut parts = font.split(',');
+        let name = parts.next().unwrap_or_default().to_string();
+        return Some((name, parts.next().map(str::to_string)));
+    }
+    let mut s = Settings::load();
+    let system_mono = |s: &mut Settings| {
+        split_font(s.string((GNOME_IFACE.0, GNOME_IFACE.1, "monospace-font-name")))
+    };
+    let pair = |(name, size): (Option<String>, Option<String>)| Some((name?, size));
+    if var("PTYXIS_VERSION") || terminal.contains("ptyxis") {
+        let dir = "/org/gnome/Ptyxis/";
+        let schema = "org.gnome.Ptyxis";
+        if s.bool((schema, dir, "use-system-font")) == Some(false) {
+            return pair(split_font(s.string((schema, dir, "font-name"))));
+        }
+        return pair(system_mono(&mut s));
+    }
+    if var("GNOME_TERMINAL_SCREEN")
+        || terminal.contains("gnome-terminal")
+        || terminal.contains("gnome terminal")
+    {
+        let root = "/org/gnome/terminal/legacy/profiles:/";
+        let uuid = s.string(("org.gnome.Terminal.ProfilesList", root, "default"));
+        if let Some(uuid) = uuid {
+            let dir = format!("{root}:{uuid}/");
+            let schema = "org.gnome.Terminal.Legacy.Profile";
+            if s.bool((schema, &dir, "use-system-font")) == Some(false) {
+                return pair(split_font(s.string((schema, &dir, "font"))));
+            }
+        }
+        return pair(system_mono(&mut s));
+    }
+    None
 }
 
 #[cfg(test)]

@@ -417,3 +417,138 @@ mod tests {
         assert_eq!(lines, vec!["█▀ "]);
     }
 }
+
+/// A picture drawn by the terminal itself: the escape sequence and the
+/// columns and rows it covers.
+pub struct Image {
+    pub escape: String,
+    pub columns: usize,
+    pub rows: usize,
+    /// iTerm2 leaves the cursor under the picture; kitty leaves it in place.
+    pub cursor_below: bool,
+}
+
+pub fn image(path: &str, protocol: &str, columns: usize) -> Option<Image> {
+    let expanded = match path.strip_prefix("~/") {
+        Some(rest) => Path::new(&std::env::var_os("HOME")?).join(rest),
+        None => Path::new(path).to_path_buf(),
+    };
+    let path = expanded.as_path();
+    let protocol = match protocol {
+        "auto" => {
+            let var = |k: &str| std::env::var(k).unwrap_or_default();
+            if std::env::var_os("KITTY_WINDOW_ID").is_some()
+                || var("TERM").contains("kitty")
+                || ["ghostty", "WezTerm"].contains(&var("TERM_PROGRAM").as_str())
+                || std::env::var_os("KONSOLE_VERSION").is_some()
+            {
+                "kitty"
+            } else if var("TERM_PROGRAM") == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
+                "iterm"
+            } else {
+                return None;
+            }
+        }
+        p => p,
+    };
+    let bytes = std::fs::read(path).ok()?;
+    let (w, h) = image_size(&bytes)?;
+    let columns = columns.max(1);
+    // A terminal cell is about twice as tall as it is wide.
+    let rows = ((columns as f64 * h as f64 / w as f64) / 2.0)
+        .round()
+        .max(1.0) as usize;
+    let escape = match protocol {
+        "kitty" => {
+            // PNGs can be handed over by path, so the terminal reads the file.
+            if !bytes.starts_with(b"\x89PNG") {
+                return None;
+            }
+            let full = std::fs::canonicalize(path).ok()?;
+            format!(
+                "\x1b_Ga=T,f=100,t=f,c={columns},r={rows},C=1,q=2;{}\x1b\\",
+                base64(full.to_string_lossy().as_bytes())
+            )
+        }
+        "iterm" => format!(
+            "\x1b]1337;File=inline=1;width={columns};height={rows};preserveAspectRatio=0:{}\x07",
+            base64(&bytes)
+        ),
+        _ => return None,
+    };
+    Some(Image {
+        escape,
+        columns,
+        rows,
+        cursor_below: protocol == "iterm",
+    })
+}
+
+/// Width and height from a PNG, JPEG or GIF header.
+fn image_size(b: &[u8]) -> Option<(u32, u32)> {
+    let be32 = |at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
+    if b.starts_with(b"\x89PNG") {
+        return Some((be32(16)?, be32(20)?));
+    }
+    if b.starts_with(b"GIF8") {
+        let le16 = |at: usize| Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as u32);
+        return Some((le16(6)?, le16(8)?));
+    }
+    if b.starts_with(&[0xff, 0xd8]) {
+        let mut at = 2;
+        while at + 9 < b.len() {
+            if b[at] != 0xff {
+                return None;
+            }
+            let marker = b[at + 1];
+            let len = u16::from_be_bytes([b[at + 2], b[at + 3]]) as usize;
+            if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+                let h = u16::from_be_bytes([b[at + 5], b[at + 6]]) as u32;
+                let w = u16::from_be_bytes([b[at + 7], b[at + 8]]) as u32;
+                return Some((w, h));
+            }
+            at += 2 + len;
+        }
+    }
+    None
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_rfc4648() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn png_size() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(512u32.to_be_bytes());
+        png.extend(256u32.to_be_bytes());
+        assert_eq!(image_size(&png), Some((512, 256)));
+    }
+}

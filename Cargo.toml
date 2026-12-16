@@ -14,6 +14,7 @@ rust-version = "1.95"
 hwinfo-core = { version = "1.1", default-features = false, features = ["battery"] }
 lexopt = "0.3"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "1"
 unicode-width = "0.2"
 
