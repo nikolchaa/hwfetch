@@ -222,9 +222,12 @@ fn pretty_terminal(comm: &str) -> String {
 }
 
 pub fn locale() -> Option<String> {
-    ["LC_ALL", "LANG"]
+    let set = ["LC_ALL", "LANG"]
         .iter()
-        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()));
+    #[cfg(windows)]
+    let set = set.or_else(crate::windows::locale);
+    set
 }
 
 pub struct LocalIp {

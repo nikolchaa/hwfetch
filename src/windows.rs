@@ -155,7 +155,14 @@ pub fn look() -> Look {
 /// The font of the Windows Terminal profile this runs in, or the console's.
 pub fn terminal_font() -> Option<(String, Option<String>)> {
     if std::env::var_os("WT_SESSION").is_none() {
-        let face = reg_str("Console", "FaceName")?;
+        // The console's stand-in for its default font, Consolas.
+        let face = reg_str("Console", "FaceName").map(|f| {
+            if f == "__DefaultTTFont__" {
+                "Consolas".into()
+            } else {
+                f
+            }
+        })?;
         let px = reg_u32("Console", "FontSize")
             .map(|s| s >> 16)
             .filter(|&h| h > 0);
@@ -253,6 +260,10 @@ pub fn module(name: &str) -> Option<Vec<Vars>> {
         "processes" => processes(),
         "users" => users(),
         "power_adapter" => power_adapter(),
+        "dns" => dns(),
+        "sound" => sound(),
+        "datetime" => datetime(),
+        "terminal_size" => terminal_size(),
         _ => return None,
     })
 }
@@ -270,6 +281,261 @@ fn power_adapter() -> Vec<Vars> {
         _ => return Vec::new(),
     };
     vec![vec![("state", state.into())]]
+}
+
+/// The DNS servers Windows resolves with, IPv4 only.
+pub fn dns() -> Vec<Vars> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetNetworkParams, FIXED_INFO_W2KSP1};
+    let mut size = 0u32;
+    unsafe { GetNetworkParams(std::ptr::null_mut(), &mut size) };
+    if size == 0 {
+        return Vec::new();
+    }
+    let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+    let info = buf.as_mut_ptr().cast::<FIXED_INFO_W2KSP1>();
+    if unsafe { GetNetworkParams(info, &mut size) } != 0 {
+        return Vec::new();
+    }
+    let mut servers = Vec::new();
+    let mut entry = unsafe { std::ptr::addr_of!((*info).DnsServerList) };
+    while !entry.is_null() {
+        let text = unsafe { &(*entry).IpAddress.String };
+        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        let ip: String = text[..end].iter().map(|&b| b as u8 as char).collect();
+        if !ip.is_empty() && !servers.contains(&ip) {
+            servers.push(ip);
+        }
+        entry = unsafe { (*entry).Next };
+    }
+    if servers.is_empty() {
+        return Vec::new();
+    }
+    vec![vec![("servers", servers.join(", "))]]
+}
+
+/// The connected Wi-Fi network. Recent Windows only answers when the
+/// terminal has location access, so this can come back empty.
+pub fn wifi() -> Vec<Vars> {
+    use windows_sys::Win32::NetworkManagement::WiFi::{
+        wlan_interface_state_connected, wlan_intf_opcode_current_connection, WlanCloseHandle,
+        WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
+        WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
+    };
+    let mut handle = std::ptr::null_mut();
+    let mut version = 0u32;
+    if unsafe { WlanOpenHandle(2, std::ptr::null(), &mut version, &mut handle) } != 0 {
+        return Vec::new();
+    }
+    let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+    let mut out = Vec::new();
+    if unsafe { WlanEnumInterfaces(handle, std::ptr::null(), &mut list) } == 0 {
+        let interfaces: &[WLAN_INTERFACE_INFO] = unsafe {
+            std::slice::from_raw_parts(
+                (*list).InterfaceInfo.as_ptr(),
+                (*list).dwNumberOfItems as usize,
+            )
+        };
+        for interface in interfaces
+            .iter()
+            .filter(|i| i.isState == wlan_interface_state_connected)
+        {
+            let mut size = 0u32;
+            let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
+            let asked = unsafe {
+                WlanQueryInterface(
+                    handle,
+                    &interface.InterfaceGuid,
+                    wlan_intf_opcode_current_connection,
+                    std::ptr::null(),
+                    &mut size,
+                    &mut data,
+                    std::ptr::null_mut(),
+                )
+            };
+            if asked != 0 || data.is_null() {
+                continue;
+            }
+            let attrs = unsafe { &*data.cast::<WLAN_CONNECTION_ATTRIBUTES>() };
+            let ssid = &attrs.wlanAssociationAttributes.dot11Ssid;
+            let len = (ssid.uSSIDLength as usize).min(ssid.ucSSID.len());
+            let name = String::from_utf8_lossy(&ssid.ucSSID[..len]).into_owned();
+            let description = utf16(unsafe {
+                std::slice::from_raw_parts(
+                    interface.strInterfaceDescription.as_ptr().cast::<u8>(),
+                    interface.strInterfaceDescription.len() * 2,
+                )
+            });
+            if !name.is_empty() {
+                out.push(vec![
+                    ("ssid", name),
+                    (
+                        "signal",
+                        attrs
+                            .wlanAssociationAttributes
+                            .wlanSignalQuality
+                            .to_string(),
+                    ),
+                    ("interface", description),
+                ]);
+            }
+            unsafe { WlanFreeMemory(data) };
+        }
+        unsafe { WlanFreeMemory(list.cast()) };
+    }
+    unsafe { WlanCloseHandle(handle, std::ptr::null()) };
+    out
+}
+
+/// The default output device's name, through the multimedia device COM API.
+pub fn sound() -> Vec<Vars> {
+    use std::ffi::c_void;
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED,
+    };
+
+    // Only the vtable slots used here; the rest are placeholders.
+    #[repr(C)]
+    struct Unknown {
+        query: usize,
+        add_ref: usize,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+    }
+    #[repr(C)]
+    struct Enumerator {
+        base: Unknown,
+        enum_endpoints: usize,
+        default_endpoint: unsafe extern "system" fn(*mut c_void, i32, i32, *mut *mut c_void) -> i32,
+    }
+    #[repr(C)]
+    struct Device {
+        base: Unknown,
+        activate: usize,
+        open_store: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32,
+    }
+    #[repr(C)]
+    struct Store {
+        base: Unknown,
+        count: usize,
+        at: usize,
+        get_value:
+            unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> i32,
+    }
+    #[repr(C)]
+    struct PropertyKey {
+        fmtid: GUID,
+        pid: u32,
+    }
+    #[repr(C)]
+    struct PropVariant {
+        vt: u16,
+        reserved: [u16; 3],
+        value: *mut u16,
+        extra: usize,
+    }
+    const ENUMERATOR: GUID = GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
+    const IID_ENUMERATOR: GUID = GUID::from_u128(0xa95664d2_9614_4f35_a746_de8db63617e6);
+    const FRIENDLY_NAME: PropertyKey = PropertyKey {
+        fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+        pid: 14,
+    };
+    const VT_LPWSTR: u16 = 31;
+
+    unsafe fn vtable<T>(object: *mut c_void) -> &'static T {
+        unsafe { &**object.cast::<*const T>() }
+    }
+
+    unsafe {
+        let init = CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32);
+        let mut name = None;
+        let mut enumerator: *mut c_void = std::ptr::null_mut();
+        if CoCreateInstance(
+            &ENUMERATOR,
+            std::ptr::null_mut(),
+            CLSCTX_ALL,
+            &IID_ENUMERATOR,
+            &mut enumerator,
+        ) == 0
+        {
+            let mut device: *mut c_void = std::ptr::null_mut();
+            // eRender, eConsole
+            if (vtable::<Enumerator>(enumerator).default_endpoint)(enumerator, 0, 0, &mut device)
+                == 0
+            {
+                let mut store: *mut c_void = std::ptr::null_mut();
+                // STGM_READ
+                if (vtable::<Device>(device).open_store)(device, 0, &mut store) == 0 {
+                    let mut value: PropVariant = std::mem::zeroed();
+                    if (vtable::<Store>(store).get_value)(store, &FRIENDLY_NAME, &mut value) == 0
+                        && value.vt == VT_LPWSTR
+                        && !value.value.is_null()
+                    {
+                        let len = (0..).take_while(|&i| *value.value.add(i) != 0).count();
+                        name = Some(String::from_utf16_lossy(std::slice::from_raw_parts(
+                            value.value,
+                            len,
+                        )));
+                        CoTaskMemFree(value.value.cast());
+                    }
+                    (vtable::<Unknown>(store).release)(store);
+                }
+                (vtable::<Unknown>(device).release)(device);
+            }
+            (vtable::<Unknown>(enumerator).release)(enumerator);
+        }
+        if init >= 0 {
+            CoUninitialize();
+        }
+        name.map(|n| vec![vec![("name", n)]]).unwrap_or_default()
+    }
+}
+
+fn datetime() -> Vec<Vars> {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    const DAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    vec![vec![
+        ("year", t.wYear.to_string()),
+        ("month", format!("{:02}", t.wMonth)),
+        ("day", format!("{:02}", t.wDay)),
+        ("hour", format!("{:02}", t.wHour)),
+        ("minute", format!("{:02}", t.wMinute)),
+        ("second", format!("{:02}", t.wSecond)),
+        ("weekday", DAYS[t.wDayOfWeek as usize % 7].into()),
+    ]]
+}
+
+fn terminal_size() -> Vec<Vars> {
+    use windows_sys::Win32::System::Console::{
+        GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO, STD_OUTPUT_HANDLE,
+    };
+    let mut info: CONSOLE_SCREEN_BUFFER_INFO = unsafe { std::mem::zeroed() };
+    if unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut info) } == 0 {
+        return Vec::new();
+    }
+    let w = info.srWindow;
+    vec![vec![
+        ("columns", (w.Right - w.Left + 1).to_string()),
+        ("rows", (w.Bottom - w.Top + 1).to_string()),
+    ]]
+}
+
+/// The user's locale, like `en-US`.
+pub fn locale() -> Option<String> {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    let mut buf = [0u16; 85];
+    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
 pub fn tpm() -> Vec<Vars> {

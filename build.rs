@@ -21,6 +21,7 @@ const DELAYED: &[&str] = &[
     "tbs.dll",
     "user32.dll",
     "version.dll",
+    "wlanapi.dll",
     "ws2_32.dll",
     "wtsapi32.dll",
 ];

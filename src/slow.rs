@@ -373,14 +373,30 @@ unsafe fn sym<T>(lib: *mut libc::c_void, name: &str) -> Option<T> {
     (!p.is_null()).then(|| std::mem::transmute_copy(&p))
 }
 
-#[cfg(unix)]
+#[cfg(windows)]
+unsafe fn dlopen(names: &[&str]) -> Option<*mut std::ffi::c_void> {
+    use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+    names.iter().find_map(|n| {
+        let wide: Vec<u16> = n.encode_utf16().chain(Some(0)).collect();
+        let h = LoadLibraryW(wide.as_ptr());
+        (!h.is_null()).then_some(h)
+    })
+}
+
+#[cfg(windows)]
+unsafe fn sym<T>(lib: *mut std::ffi::c_void, name: &str) -> Option<T> {
+    use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+    let c = std::ffi::CString::new(name).ok()?;
+    let p = GetProcAddress(lib, c.as_ptr().cast())?;
+    Some(std::mem::transmute_copy(&p))
+}
+
 fn c_str(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 /// Each OpenCL platform, through the installed ICD loader.
-#[cfg(unix)]
 fn opencl(_: &Module) -> Vec<Vars> {
     use std::ffi::c_void;
     type Platforms = unsafe extern "C" fn(u32, *mut *mut c_void, *mut u32) -> i32;
@@ -391,6 +407,7 @@ fn opencl(_: &Module) -> Vec<Vars> {
             "libOpenCL.so.1",
             "libOpenCL.so",
             "/System/Library/Frameworks/OpenCL.framework/OpenCL",
+            "OpenCL.dll",
         ]) else {
             return Vec::new();
         };
@@ -588,7 +605,6 @@ pub fn command(m: &Module) -> Vec<Vars> {
 
 /// Each Vulkan device with its API version and driver, by loading the
 /// system's loader at run time.
-#[cfg(unix)]
 fn vulkan(_: &Module) -> Vec<Vars> {
     use std::ffi::c_void;
     type GetProc = unsafe extern "C" fn(*mut c_void, *const i8) -> *mut c_void;
@@ -636,7 +652,12 @@ fn vulkan(_: &Module) -> Vec<Vars> {
     }
 
     unsafe {
-        let Some(lib) = dlopen(&["libvulkan.so.1", "libvulkan.so", "libvulkan.1.dylib"]) else {
+        let Some(lib) = dlopen(&[
+            "libvulkan.so.1",
+            "libvulkan.so",
+            "libvulkan.1.dylib",
+            "vulkan-1.dll",
+        ]) else {
             return Vec::new();
         };
         let Some(get): Option<GetProc> = sym(lib, "vkGetInstanceProcAddr") else {
@@ -814,9 +835,9 @@ fn opengl(_: &Module) -> Vec<Vars> {
 fn media(_: &Module) -> Vec<Vars> {
     Vec::new()
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn wifi(_: &Module) -> Vec<Vars> {
-    Vec::new()
+    crate::windows::wifi()
 }
 #[cfg(windows)]
 fn terminal_font(_: &Module) -> Vec<Vars> {
@@ -830,16 +851,8 @@ fn terminal_font(_: &Module) -> Vec<Vars> {
         })
         .unwrap_or_default()
 }
-#[cfg(not(unix))]
-fn vulkan(_: &Module) -> Vec<Vars> {
-    Vec::new()
-}
 #[cfg(not(target_os = "linux"))]
 fn opengl(_: &Module) -> Vec<Vars> {
-    Vec::new()
-}
-#[cfg(not(unix))]
-fn opencl(_: &Module) -> Vec<Vars> {
     Vec::new()
 }
 #[cfg(not(unix))]
