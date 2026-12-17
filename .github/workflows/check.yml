@@ -1,0 +1,54 @@
+name: Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Which runners
+        type: choice
+        default: all
+        options: [all, ubuntu-latest, macos-latest, windows-latest]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name != 'workflow_dispatch' || inputs.os == 'all') && '["ubuntu-latest","macos-latest","windows-latest"]' || format('["{0}"]', inputs.os)) }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Every module
+        run: |
+          cargo build --release --locked
+          bin=target/release/hwfetch
+          # The network modules are left out to keep the run quick and offline.
+          modules=$("$bin" --list-modules | grep -vxE 'public_ip|weather' | paste -sd, -)
+          {
+            echo "### $RUNNER_OS"
+            echo '```'
+            "$bin" --logo none --color never -s "$modules"
+            echo
+            "$bin" --doctor --color never -s "$modules"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
