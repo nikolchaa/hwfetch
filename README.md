@@ -83,15 +83,18 @@ package databases and are kept until they change.
 
 | | |
 |---|---|
-| System | `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns` |
-| Hardware | `bios`, `board`, `chassis`, `cpu_cache`, `brightness`, `sound`, `bluetooth`, and `{temp}` for `cpu` and `gpu` |
+| System | `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns`, `login_manager`, `bootmgr`, `tpm`, `version` |
+| Hardware | `bios`, `board`, `chassis`, `cpu_cache`, `brightness`, `sound`, `bluetooth`, `keyboard`, `mouse`, `gamepad`, `camera`, `btrfs`, and `{temp}` for `cpu` and `gpu` |
 | Desktop | `wallpaper`, `terminal_size`, `media` (MPRIS), `wifi` (NetworkManager) |
 | Sampled | `cpu_usage`, `disk_io`, `net_io` (wait for `interval` ms, 200 by default) |
 | Network | `public_ip`, `weather` (one HTTP request, up to `timeout` ms) |
-| Graphics | `vulkan`, `opengl` (load the graphics driver, 10-50 ms) |
+| Graphics | `vulkan`, `opengl`, `opencl` (load the graphics driver, 10-50 ms) |
+| Deeper | `physical_disk`, `physical_memory` (a fuller hardware scan), `terminal_theme` (asks the terminal for its colours) |
 
-A module that isn't listed costs nothing; the last three groups take real
-time when they are, which is why they're not on by default.
+A module that isn't listed costs nothing; the last four groups take real
+time when they are, which is why they're not on by default. A table of your
+own can also run a `command`, and each line it prints becomes a line of
+hwfetch's.
 
 ## 🎨 Configuration
 

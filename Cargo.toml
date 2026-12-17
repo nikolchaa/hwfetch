@@ -30,6 +30,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Power",
   "Win32_System_ProcessStatus",
   "Win32_System_RemoteDesktop",
+  "Win32_System_TpmBaseServices",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,4 +1,4 @@
-use hwinfo_core::{BatteryState, GpuKind, Section};
+use hwinfo_core::{BatteryState, DiskKind, GpuKind, Section};
 
 use crate::config::{Config, Module, SizeUnit};
 use crate::info::Info;
@@ -60,6 +60,19 @@ pub const BUILTIN: &[&str] = &[
     "weather",
     "vulkan",
     "opengl",
+    "opencl",
+    "physical_disk",
+    "physical_memory",
+    "tpm",
+    "bootmgr",
+    "login_manager",
+    "keyboard",
+    "mouse",
+    "gamepad",
+    "camera",
+    "btrfs",
+    "terminal_theme",
+    "version",
 ];
 
 pub fn section(module: &str) -> Option<Section> {
@@ -72,8 +85,15 @@ pub fn section(module: &str) -> Option<Section> {
         "disk" => Section::Storage,
         "display" => Section::Display,
         "battery" => Section::Battery,
+        "physical_disk" => Section::Storage,
+        "physical_memory" => Section::Memory,
         _ => return None,
     })
+}
+
+/// Modules whose section has to be scanned at full detail.
+pub fn full_detail(module: &str) -> bool {
+    matches!(module, "physical_disk" | "physical_memory")
 }
 
 /// Which way a module's percentage gets worse, for usage colours.
@@ -87,7 +107,7 @@ pub enum Worse {
 /// The value a module's `{bar}` and usage colour follow.
 pub fn gauge(module: &str) -> Option<(&'static str, Worse)> {
     Some(match module {
-        "memory" | "swap" | "disk" | "cpu_usage" => ("percent", Worse::Higher),
+        "memory" | "swap" | "disk" | "cpu_usage" | "btrfs" => ("percent", Worse::Higher),
         "battery" => ("percent", Worse::Lower),
         "wifi" => ("signal", Worse::Lower),
         "brightness" => ("percent", Worse::Neither),
@@ -124,7 +144,7 @@ impl Units {
         )
     }
 
-    fn size(&self, mb: u64) -> String {
+    pub fn size(&self, mb: u64) -> String {
         let (value, unit) = match self.unit {
             SizeUnit::Binary => (mb as f64 / 1024.0, "GiB"),
             SizeUnit::Decimal => (mb as f64 * 1.048576 / 1000.0, "GB"),
@@ -414,6 +434,14 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                     "inches",
                     d.diagonal_inches.map(|i| format!("{}", i.round())),
                 );
+                opt(
+                    &mut v,
+                    "ppi",
+                    d.diagonal_inches.filter(|&i| i > 0.0).map(|i| {
+                        let pixels = (r.width as f64).hypot(r.height as f64);
+                        format!("{:.0}", pixels / i)
+                    }),
+                );
                 let internal = d.is_internal.or_else(|| {
                     let connector = d.name.as_deref()?;
                     Some(
@@ -456,6 +484,50 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                 out.push(v);
             }
         }
+        "physical_disk" => {
+            for d in &info.disks {
+                let mut v = vec![("device", d.device.clone())];
+                opt(&mut v, "model", d.model.as_ref().or(d.vendor.as_ref()));
+                opt(&mut v, "vendor", d.vendor.as_ref());
+                opt(&mut v, "size", d.size_mb.map(|mb| units.size(mb)));
+                opt(
+                    &mut v,
+                    "kind",
+                    match d.kind {
+                        DiskKind::Ssd => Some("SSD"),
+                        DiskKind::Hdd => Some("HDD"),
+                        _ => None,
+                    },
+                );
+                opt(&mut v, "bus", d.bus.as_ref());
+                opt(&mut v, "table", d.partition_table.as_ref());
+                opt(&mut v, "firmware", d.firmware_revision.as_ref());
+                if d.is_removable == Some(true) {
+                    v.push(("removable", "Removable".into()));
+                }
+                out.push(v);
+            }
+        }
+        "physical_memory" => {
+            if let Some(m) = &info.memory {
+                for module in &m.modules {
+                    let mut v = Vars::new();
+                    opt(&mut v, "size", module.capacity_mb.map(|mb| units.size(mb)));
+                    opt(&mut v, "type", module.memory_type.as_ref());
+                    opt(
+                        &mut v,
+                        "speed",
+                        module.configured_speed_mts.or(module.speed_mts),
+                    );
+                    opt(&mut v, "rated_speed", module.speed_mts);
+                    opt(&mut v, "vendor", module.manufacturer.as_ref());
+                    opt(&mut v, "part", module.part_number.as_ref());
+                    opt(&mut v, "slot", module.slot.as_ref());
+                    opt(&mut v, "form", module.form_factor.as_ref());
+                    out.push(v);
+                }
+            }
+        }
         _ => {
             if let Some((_, lines)) = info.slow.iter().find(|(n, _)| *n == name) {
                 return lines.clone();
@@ -463,7 +535,7 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
             if crate::slow::PROBES.iter().any(|(n, _)| *n == name) {
                 return out;
             }
-            match crate::extra::inline(name, info, module) {
+            match crate::extra::inline(name, info, module, units) {
                 Some(lines) => return lines,
                 None => out.push(Vars::new()),
             }

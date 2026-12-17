@@ -25,11 +25,21 @@ modules = [
 # Also available, each with a table below:
 #   loadavg, processes, users, datetime, terminal_size, init,
 #   editor, dns, brightness, sound, bluetooth, bios, board, chassis,
-#   cpu_cache, wallpaper, media, wifi
+#   cpu_cache, wallpaper, media, wifi, tpm, bootmgr, login_manager,
+#   keyboard, mouse, gamepad, camera, btrfs, version
 # These wait on something, so they add time when listed:
 #   cpu_usage, disk_io, net_io (sample for `interval` ms, 200 by default),
 #   public_ip, weather (network, up to `timeout` ms, 1000 by default),
-#   vulkan, opengl (load the graphics driver, 10-50 ms)
+#   vulkan, opengl, opencl (load the graphics driver, 10-50 ms),
+#   physical_disk, physical_memory (a deeper hardware scan),
+#   terminal_theme (asks the terminal, up to `timeout` ms, 200 by default)
+#
+# A table of your own can also run a command, each line it prints becoming
+# a line here (it gives up after `timeout` ms, 1000 by default):
+#   [module.kernel_age]
+#   label = "Kernel built"
+#   command = "uname -v"
+#   format = "{output}"
 
 [general]
 separator = ": "
@@ -162,7 +172,7 @@ mounts = ["/", "C:\\"]    # or ["*"] for every volume
 [module.display]
 label = "Display[ ({name})]"
 format = '{width}x{height}[ @ {refresh} Hz][ in {inches}"][ \[{kind}\]]'
-# also: {vendor} {scale}
+# also: {vendor} {scale} {ppi}
 
 [module.battery]
 label = "Battery[ ({model})]"
@@ -300,6 +310,62 @@ format = '{api} - {driver}[ \[{driver_info}\]]'
 label = "OpenGL"
 format = "{version}"
 # also: {renderer} {vendor} {glsl}
+
+[module.opencl]
+label = "OpenCL"
+format = "{name}[ ({version})]"
+
+[module.physical_disk]
+label = "Physical Disk"
+format = '{model}[ ({size})][ \[{kind}\]]'
+# also: {device} {vendor} {bus} {table} {firmware} {removable}
+
+[module.physical_memory]
+label = "Physical Memory[ ({slot})]"
+format = "{size}[ {type}][ @ {speed} MT/s][ ({vendor})]"
+# also: {rated_speed} {part} {form}; Linux only lets root read these
+
+[module.tpm]
+label = "TPM"
+format = "{version}"
+
+[module.bootmgr]
+label = "Boot Manager"
+format = "{name}[ ({file})]"
+
+[module.login_manager]
+label = "Login Manager"
+format = "{name}[ ({session})]"
+
+[module.keyboard]
+label = "Keyboard"
+format = "{name}"
+
+[module.mouse]
+label = "Mouse"
+format = "{name}"
+
+[module.gamepad]
+label = "Gamepad"
+format = "{name}"
+
+[module.camera]
+label = "Camera"
+format = "{name}"
+
+[module.btrfs]
+label = "Btrfs ({label})"
+format = "{used} / {total} ({percent}%)[ - {profile}]"
+# also: {devices} {bar}
+
+[module.terminal_theme]
+label = "Terminal Theme"
+format = '{fg} (FG) - {bg} (BG)[ \[{mode}\]]'
+timeout = 200
+
+[module.version]
+label = "Version"
+format = "{name} {version}"
 
 [module.palette]
 symbol = "   "

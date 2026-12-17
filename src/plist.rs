@@ -161,8 +161,10 @@ impl Reader<'_> {
                 let units: Vec<u16> = self
                     .bytes
                     .get(start..start + len * 2)?
-                    .chunks_exact(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
                     .collect();
                 Value::String(String::from_utf16_lossy(&units))
             }

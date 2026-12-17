@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::config::Module;
 use crate::info::Info;
-use crate::modules::Vars;
+use crate::modules::{Units, Vars};
 
 fn read(path: impl AsRef<Path>) -> Option<String> {
     let s = std::fs::read_to_string(path).ok()?;
@@ -30,13 +30,16 @@ fn one(pairs: &[(&'static str, String)]) -> Vec<Vars> {
 }
 
 /// Modules cheap enough to run inline; `None` for names that aren't these.
-pub fn inline(name: &str, info: &Info, module: &Module) -> Option<Vec<Vars>> {
+pub fn inline(name: &str, info: &Info, module: &Module, units: &Units) -> Option<Vec<Vars>> {
     #[cfg(windows)]
     if let Some(lines) = crate::windows::module(name) {
         return Some(lines);
     }
     #[cfg(target_os = "macos")]
     if let Some(lines) = crate::macos::module(name) {
+        return Some(lines);
+    }
+    if let Some(lines) = crate::system::module(name, units) {
         return Some(lines);
     }
     Some(match name {

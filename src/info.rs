@@ -1,5 +1,6 @@
 use hwinfo_core::{
-    Battery, Board, Cpu, Display, Gpu, Memory, Os, ScanOptions, Section, SystemInfo, Volume,
+    Battery, Board, Cpu, DetailLevel, Disk, Display, Gpu, Memory, Os, ScanOptions, Section,
+    SystemInfo, Volume,
 };
 
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ pub struct Info {
     pub gpu: Vec<Gpu>,
     pub memory: Option<Memory>,
     pub volumes: Vec<Volume>,
+    pub disks: Vec<Disk>,
     pub displays: Vec<Display>,
     pub batteries: Vec<Battery>,
     pub shell: Option<env::Shell>,
@@ -29,18 +31,19 @@ pub struct Info {
     pub local_ip: Option<env::LocalIp>,
     pub terminal: Option<String>,
     pub timings: Vec<(String, Duration)>,
-    pub slow: Vec<(&'static str, Vec<crate::modules::Vars>)>,
+    pub slow: Vec<(String, Vec<crate::modules::Vars>)>,
     pub warnings: Vec<String>,
 }
 
-pub fn gather(sections: &[Section]) -> Info {
+/// Scans `sections`, the ones in `full` at full detail.
+pub fn gather(sections: &[Section], full: &[Section]) -> Info {
     let mut info = Info::default();
     let start = Instant::now();
     info.user = env::user();
     info.host = env::host();
     info.timings.push(("user, host".into(), start.elapsed()));
 
-    for (section, scan, took) in scan(sections) {
+    for (section, scan, took) in scan(sections, full) {
         info.warnings.extend(scan.scan.warnings.iter().cloned());
         merge(&mut info, scan);
         info.timings.push((section, took));
@@ -50,11 +53,19 @@ pub fn gather(sections: &[Section]) -> Info {
 
 /// The engine runs sections one after another; each of them is a handful of
 /// direct reads, so running them side by side is free time.
-fn scan(sections: &[Section]) -> Vec<(String, SystemInfo, Duration)> {
+fn scan(sections: &[Section], full: &[Section]) -> Vec<(String, SystemInfo, Duration)> {
     let timed = |sections: &[Section]| {
         let start = Instant::now();
-        let info =
-            hwinfo_core::scan_blocking(ScanOptions::new().sections(sections.iter().copied()));
+        let detail = if sections.iter().any(|s| full.contains(s)) {
+            DetailLevel::Full
+        } else {
+            DetailLevel::Summary
+        };
+        let info = hwinfo_core::scan_blocking(
+            ScanOptions::new()
+                .detail(detail)
+                .sections(sections.iter().copied()),
+        );
         let name = match sections {
             [one] => format!("{one:?}").to_lowercase(),
             _ => "scan".to_string(),
@@ -92,6 +103,7 @@ fn merge(info: &mut Info, scan: SystemInfo) {
     }
     if let Some(storage) = scan.storage {
         info.volumes = storage.volumes;
+        info.disks = storage.disks;
     }
     if let Some(display) = scan.display {
         info.displays = display;

@@ -17,6 +17,7 @@ mod picture;
 mod plist;
 mod slow;
 mod style;
+mod system;
 mod usage;
 #[cfg(windows)]
 mod windows;
@@ -215,7 +216,13 @@ fn fetch(
     let mark = Instant::now();
     let has = |m: &str| cfg.modules.iter().any(|x| x == m);
     let background = Background::start(cfg, &has);
-    let mut info = info::gather(&sections);
+    let full: Vec<_> = cfg
+        .modules
+        .iter()
+        .filter(|m| modules::full_detail(m))
+        .filter_map(|m| modules::section(m))
+        .collect();
+    let mut info = info::gather(&sections, &full);
     let scan_wall = mark.elapsed();
     info::software(&mut info, &has);
     background.finish(&mut info);
@@ -271,7 +278,7 @@ fn fetch(
 type Job<T> = Option<std::thread::JoinHandle<(T, std::time::Duration)>>;
 
 type SlowJob = (
-    &'static str,
+    String,
     std::thread::JoinHandle<(Vec<modules::Vars>, std::time::Duration)>,
 );
 
@@ -295,18 +302,26 @@ fn job<T: Send + 'static>(on: bool, f: fn() -> T) -> Job<T> {
 
 impl Background {
     fn start(cfg: &Config, has: &dyn Fn(&str) -> bool) -> Background {
-        let slow = slow::PROBES
+        let spawn = |name: &str, probe: slow::Probe| {
+            let module = cfg.module.get(name).cloned().unwrap_or_default();
+            let handle = std::thread::spawn(move || {
+                let start = Instant::now();
+                (probe(&module), start.elapsed())
+            });
+            (name.to_string(), handle)
+        };
+        let mut slow: Vec<SlowJob> = slow::PROBES
             .iter()
             .filter(|(name, _)| has(name))
-            .map(|&(name, probe)| {
-                let module = cfg.module.get(name).cloned().unwrap_or_default();
-                let handle = std::thread::spawn(move || {
-                    let start = Instant::now();
-                    (probe(&module), start.elapsed())
-                });
-                (name, handle)
-            })
+            .map(|&(name, probe)| spawn(name, probe))
             .collect();
+        for name in &cfg.modules {
+            let custom = !modules::BUILTIN.contains(&name.as_str());
+            let runs = cfg.module.get(name).is_some_and(|m| m.command.is_some());
+            if custom && runs && !slow.iter().any(|(n, _)| n == name) {
+                slow.push(spawn(name, slow::command));
+            }
+        }
         Background {
             slow,
             de_version: job(has("de"), env::desktop_version),
@@ -333,7 +348,7 @@ impl Background {
         info.local_ip = take(self.local_ip, "local ip", info).flatten();
         for (name, handle) in self.slow {
             if let Ok((lines, took)) = handle.join() {
-                info.timings.push((name.into(), took));
+                info.timings.push((name.clone(), took));
                 info.slow.push((name, lines));
             }
         }
@@ -403,6 +418,16 @@ fn empty_reason(module: &str) -> &'static str {
         "users" => "logind reports no sessions",
         "sound" => "no sound cards in /proc/asound",
         "bluetooth" => "no Bluetooth adapter",
+        "opencl" => "no OpenCL loader or platform is installed",
+        "physical_disk" => "no drives were reported",
+        "physical_memory" => "the memory modules couldn't be read (Linux needs root for them)",
+        "tpm" => "no TPM was found",
+        "bootmgr" => "not booted through UEFI, or its variables aren't readable",
+        "login_manager" => "no display-manager.service is enabled",
+        "keyboard" | "mouse" | "gamepad" => "none in /proc/bus/input/devices",
+        "camera" => "no video devices in /sys/class/video4linux",
+        "btrfs" => "no btrfs filesystem is mounted",
+        "terminal_theme" => "the terminal didn't answer, or this isn't a terminal",
         _ => "this system doesn't report it",
     }
 }
@@ -521,7 +546,11 @@ impl Plan {
             let name = &step.name;
             let t = timing(name);
             if lines.is_empty() {
-                out.push_str(&format!("  empty   {name:<15}{}{t}\n", empty_reason(name)));
+                let why = match step.module.command {
+                    Some(_) => "the command printed nothing, failed or ran past its timeout",
+                    None => empty_reason(name),
+                };
+                out.push_str(&format!("  empty   {name:<15}{why}{t}\n"));
             } else if shown == 0 {
                 let why = lines
                     .iter()

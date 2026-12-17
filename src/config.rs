@@ -105,6 +105,7 @@ pub struct Module {
     pub timeout: Option<u64>,
     pub url: Option<String>,
     pub location: Option<String>,
+    pub command: Option<String>,
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ pub fn decode_png(bytes: &[u8]) -> Option<Rgba> {
                 height = u32::from_be_bytes(body.get(4..8)?.try_into().ok()?) as usize;
                 (depth, kind, interlaced) = (*body.get(8)?, *body.get(9)?, *body.get(12)? == 1);
             }
-            b"PLTE" => palette = body.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            b"PLTE" => palette = body.as_chunks::<3>().0.to_vec(),
             b"tRNS" if kind == 3 => alpha = body.to_vec(),
             b"tRNS" => key = Some(body.to_vec()),
             b"IDAT" => data.extend_from_slice(body),

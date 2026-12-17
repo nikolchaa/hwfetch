@@ -20,6 +20,8 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("weather", weather),
     ("vulkan", vulkan),
     ("opengl", opengl),
+    ("opencl", opencl),
+    ("terminal_theme", terminal_theme),
 ];
 
 fn interval(m: &Module) -> Duration {
@@ -377,6 +379,213 @@ fn c_str(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
+/// Each OpenCL platform, through the installed ICD loader.
+#[cfg(unix)]
+fn opencl(_: &Module) -> Vec<Vars> {
+    use std::ffi::c_void;
+    type Platforms = unsafe extern "C" fn(u32, *mut *mut c_void, *mut u32) -> i32;
+    type PlatformInfo =
+        unsafe extern "C" fn(*mut c_void, u32, usize, *mut c_void, *mut usize) -> i32;
+    unsafe {
+        let Some(lib) = dlopen(&[
+            "libOpenCL.so.1",
+            "libOpenCL.so",
+            "/System/Library/Frameworks/OpenCL.framework/OpenCL",
+        ]) else {
+            return Vec::new();
+        };
+        let (Some(platforms), Some(info)) = (
+            sym::<Platforms>(lib, "clGetPlatformIDs"),
+            sym::<PlatformInfo>(lib, "clGetPlatformInfo"),
+        ) else {
+            return Vec::new();
+        };
+        let mut n = 0u32;
+        if platforms(0, std::ptr::null_mut(), &mut n) != 0 || n == 0 {
+            return Vec::new();
+        }
+        let mut ids = vec![std::ptr::null_mut(); n as usize];
+        if platforms(n, ids.as_mut_ptr(), std::ptr::null_mut()) != 0 {
+            return Vec::new();
+        }
+        ids.into_iter()
+            .filter_map(|id| {
+                let text = |param: u32| {
+                    let mut buf = [0u8; 256];
+                    (info(
+                        id,
+                        param,
+                        buf.len(),
+                        buf.as_mut_ptr().cast(),
+                        std::ptr::null_mut(),
+                    ) == 0)
+                        .then(|| c_str(&buf).trim().to_string())
+                };
+                // CL_PLATFORM_NAME, then CL_PLATFORM_VERSION: "OpenCL 3.0 <vendor text>".
+                let mut v = vec![("name", text(0x0902)?)];
+                if let Some(version) = text(0x0901) {
+                    if let Some(number) = version.split_whitespace().nth(1) {
+                        v.push(("version", number.to_string()));
+                    }
+                }
+                Some(v)
+            })
+            .collect()
+    }
+}
+
+/// The terminal's own foreground and background, asked for with OSC 10
+/// and 11. A device attributes query goes last: every terminal answers it,
+/// so the wait ends there instead of at the timeout when the colours aren't
+/// supported.
+#[cfg(unix)]
+fn terminal_theme(m: &Module) -> Vec<Vars> {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    if unsafe { libc::isatty(libc::STDOUT_FILENO) } == 0 {
+        return Vec::new();
+    }
+    let Ok(mut tty) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+    else {
+        return Vec::new();
+    };
+    let fd = tty.as_raw_fd();
+    let mut saved: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut saved) } != 0 {
+        return Vec::new();
+    }
+    let mut raw = saved;
+    raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+    raw.c_cc[libc::VMIN] = 0;
+    raw.c_cc[libc::VTIME] = 0;
+    unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) };
+
+    let deadline = std::time::Instant::now() + Duration::from_millis(m.timeout.unwrap_or(200));
+    let mut reply = Vec::new();
+    if tty
+        .write_all(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c")
+        .is_ok()
+    {
+        while !answered(&reply) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let mut poll = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            if left.is_zero() || unsafe { libc::poll(&mut poll, 1, left.as_millis() as i32) } <= 0 {
+                break;
+            }
+            let mut buf = [0u8; 256];
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                break;
+            }
+            reply.extend_from_slice(&buf[..n as usize]);
+        }
+    }
+    unsafe { libc::tcsetattr(fd, libc::TCSANOW, &saved) };
+
+    let text = String::from_utf8_lossy(&reply);
+    let (Some(fg), Some(bg)) = (osc_color(&text, "10"), osc_color(&text, "11")) else {
+        return Vec::new();
+    };
+    let luma = 0.2126 * bg[0] as f64 + 0.7152 * bg[1] as f64 + 0.0722 * bg[2] as f64;
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    vec![vec![
+        ("fg", hex(fg)),
+        ("bg", hex(bg)),
+        ("mode", if luma < 128.0 { "Dark" } else { "Light" }.into()),
+    ]]
+}
+
+/// Whether the device attributes reply, `ESC [ ? ... c`, has come in.
+#[cfg(unix)]
+fn answered(reply: &[u8]) -> bool {
+    reply
+        .windows(3)
+        .position(|w| w == b"\x1b[?")
+        .is_some_and(|i| reply[i..].contains(&b'c'))
+}
+
+/// `ESC ] 10 ; rgb:ffff/ffff/ffff` with 1 to 4 hex digits a channel.
+#[cfg(any(unix, test))]
+fn osc_color(reply: &str, code: &str) -> Option<[u8; 3]> {
+    let start = reply.find(&format!("\x1b]{code};rgb:"))? + code.len() + 7;
+    let body: String = reply[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit() || *c == '/')
+        .collect();
+    let mut channels = body.split('/').map(|h| {
+        let max = (1u64 << (4 * h.len().clamp(1, 4))) - 1;
+        u64::from_str_radix(h, 16).map(|v| (v * 255 / max) as u8)
+    });
+    Some([
+        channels.next()?.ok()?,
+        channels.next()?.ok()?,
+        channels.next()?.ok()?,
+    ])
+}
+
+/// Each line a shell command prints, for `[module.<name>]` tables with a
+/// `command`. It runs beside the scan and is given up on after `timeout`.
+pub fn command(m: &Module) -> Vec<Vars> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let Some(line) = m.command.as_deref() else {
+        return Vec::new();
+    };
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", line]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", line]);
+        c
+    };
+    let Ok(mut child) = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Vec::new();
+    };
+    let Some(mut stdout) = child.stdout.take() else {
+        return Vec::new();
+    };
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        text
+    });
+    let timeout = Duration::from_millis(m.timeout.unwrap_or(1000));
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(1)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Vec::new();
+            }
+        }
+    }
+    reader
+        .join()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .map(|l| vec![("output", l.to_string())])
+        .collect()
+}
+
 /// Each Vulkan device with its API version and driver, by loading the
 /// system's loader at run time.
 #[cfg(unix)]
@@ -629,10 +838,26 @@ fn vulkan(_: &Module) -> Vec<Vars> {
 fn opengl(_: &Module) -> Vec<Vars> {
     Vec::new()
 }
+#[cfg(not(unix))]
+fn opencl(_: &Module) -> Vec<Vars> {
+    Vec::new()
+}
+#[cfg(not(unix))]
+fn terminal_theme(_: &Module) -> Vec<Vars> {
+    Vec::new()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_colours() {
+        let reply = "\x1b]10;rgb:c0c0/caca/f5f5\x1b\\\x1b]11;rgb:1a/1b/26\x07\x1b[?62;22c";
+        assert_eq!(osc_color(reply, "10"), Some([0xc0, 0xca, 0xf5]));
+        assert_eq!(osc_color(reply, "11"), Some([0x1a, 0x1b, 0x26]));
+        assert_eq!(osc_color(reply, "12"), None);
+    }
 
     #[test]
     fn http_bodies() {

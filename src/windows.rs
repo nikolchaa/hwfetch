@@ -57,8 +57,10 @@ fn reg(key: &str, value: &str, flags: u32) -> Option<Vec<u8>> {
 
 fn utf16(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .take_while(|&u| u != 0)
         .collect();
     String::from_utf16_lossy(&units).trim().to_string()
@@ -268,6 +270,24 @@ fn power_adapter() -> Vec<Vars> {
         _ => return Vec::new(),
     };
     vec![vec![("state", state.into())]]
+}
+
+pub fn tpm() -> Vec<Vars> {
+    use windows_sys::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO};
+    let mut info: TPM_DEVICE_INFO = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<TPM_DEVICE_INFO>() as u32;
+    if unsafe { Tbsi_GetDeviceInfo(size, (&raw mut info).cast()) } != 0 {
+        return Vec::new();
+    }
+    let version = match info.tpmVersion {
+        1 => "1.2",
+        2 => "2.0",
+        _ => return Vec::new(),
+    };
+    vec![vec![
+        ("version", version.into()),
+        ("state", "Present".into()),
+    ]]
 }
 
 fn processes() -> Vec<Vars> {
