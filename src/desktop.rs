@@ -1,3 +1,6 @@
+// Linux desktops' settings readers; Windows and macOS read their own.
+#![cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 #[derive(Default, Debug, Clone)]
@@ -55,6 +58,11 @@ pub fn wm() -> Option<String> {
 }
 
 pub fn look() -> Look {
+    #[cfg(windows)]
+    return crate::windows::look();
+    #[cfg(target_os = "macos")]
+    return crate::macos::look();
+    #[cfg(not(any(windows, target_os = "macos")))]
     match current_desktop().as_str() {
         "KDE" => kde(),
         "X-Cinnamon" | "Cinnamon" => gsettings(&CINNAMON),
@@ -263,7 +271,7 @@ fn gsettings(keys: &Keys) -> Look {
 }
 
 /// The last path component of a file URI or path, percent-decoded.
-fn file_name(uri: &str) -> Option<String> {
+pub fn file_name(uri: &str) -> Option<String> {
     let path = uri.strip_prefix("file://").unwrap_or(uri);
     let name = path.rsplit('/').next().filter(|n| !n.is_empty())?;
     let bytes = name.as_bytes();
@@ -392,6 +400,10 @@ fn gtk_ini() -> Look {
 /// The terminal's font and size, from wherever that terminal keeps it.
 #[cfg(unix)]
 pub fn terminal_font() -> Option<(String, Option<String>)> {
+    #[cfg(target_os = "macos")]
+    if let Some(font) = crate::macos::terminal_font() {
+        return Some(font);
+    }
     let var = |k: &str| std::env::var_os(k).is_some();
     let terminal = crate::env::terminal().unwrap_or_default().to_lowercase();
     let config = config_dir()?;

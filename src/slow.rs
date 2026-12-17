@@ -609,9 +609,17 @@ fn media(_: &Module) -> Vec<Vars> {
 fn wifi(_: &Module) -> Vec<Vars> {
     Vec::new()
 }
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn terminal_font(_: &Module) -> Vec<Vars> {
-    Vec::new()
+    crate::windows::terminal_font()
+        .map(|(name, size)| {
+            let mut v = vec![("name", name)];
+            if let Some(size) = size {
+                v.push(("size", size));
+            }
+            vec![v]
+        })
+        .unwrap_or_default()
 }
 #[cfg(not(unix))]
 fn vulkan(_: &Module) -> Vec<Vars> {

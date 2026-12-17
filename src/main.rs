@@ -8,12 +8,18 @@ mod format;
 mod gvdb;
 mod info;
 mod logo;
+#[cfg(target_os = "macos")]
+mod macos;
 mod modules;
 mod packages;
 mod picture;
+#[cfg(any(target_os = "macos", test))]
+mod plist;
 mod slow;
 mod style;
 mod usage;
+#[cfg(windows)]
+mod windows;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -305,10 +311,9 @@ impl Background {
             slow,
             de_version: job(has("de"), env::desktop_version),
             look: job(
-                cfg!(unix)
-                    && ["theme", "icons", "font", "cursor", "wm_theme", "wallpaper"]
-                        .iter()
-                        .any(|m| has(m)),
+                ["theme", "icons", "font", "cursor", "wm_theme", "wallpaper"]
+                    .iter()
+                    .any(|m| has(m)),
                 desktop::look,
             ),
             packages: job(has("packages"), packages::counts),

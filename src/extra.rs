@@ -31,6 +31,14 @@ fn one(pairs: &[(&'static str, String)]) -> Vec<Vars> {
 
 /// Modules cheap enough to run inline; `None` for names that aren't these.
 pub fn inline(name: &str, info: &Info, module: &Module) -> Option<Vec<Vars>> {
+    #[cfg(windows)]
+    if let Some(lines) = crate::windows::module(name) {
+        return Some(lines);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(lines) = crate::macos::module(name) {
+        return Some(lines);
+    }
     Some(match name {
         "loadavg" => loadavg(),
         "processes" => processes(),
@@ -106,7 +114,17 @@ fn processes() -> Vec<Vec<(&'static str, String)>> {
     if n == 0 {
         return Vec::new();
     }
-    one(&[("count", n.to_string())])
+    let mut v = vec![("count", n.to_string())];
+    // The fourth field of loadavg is running/total scheduling entities.
+    if let Some(total) = read("/proc/loadavg").and_then(|l| {
+        l.split_whitespace()
+            .nth(3)?
+            .split_once('/')
+            .map(|(_, t)| t.to_string())
+    }) {
+        v.push(("threads", total));
+    }
+    vec![v]
 }
 
 /// Logged-in users from logind's state directory.

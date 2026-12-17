@@ -21,6 +21,7 @@ const DELAYED: &[&str] = &[
     "user32.dll",
     "version.dll",
     "ws2_32.dll",
+    "wtsapi32.dll",
 ];
 
 fn main() {
