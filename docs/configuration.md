@@ -61,7 +61,7 @@ faster.
 | `position` | `"left"` | `left` or `top`. |
 | `gap` | `3` | Spaces between the logo and the text. |
 | `image` | `""` | A picture to show instead of the logo. |
-| `protocol` | `"auto"` | How the picture is drawn: `auto`, `kitty`, `iterm`, `sixel` or `blocks`. |
+| `protocol` | `"auto"` | How the picture is drawn: `auto`, `kitty`, `iterm`, `sixel`, `quarters` or `blocks`. |
 | `width` | `30` | Columns the picture takes. |
 
 Logos, your own logo files and pictures have [a page of their own](logos.md).

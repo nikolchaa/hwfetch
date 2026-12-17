@@ -54,8 +54,9 @@ position = "left"         # left or top
 gap = 3
 image = ""                # a picture to show instead of the logo
 protocol = "auto"         # auto, kitty (kitty, Ghostty, WezTerm, Konsole), iterm (iTerm2, WezTerm),
-                          # sixel (foot, Windows Terminal, mlterm and others that can) or
-                          # blocks (any terminal); sixel and blocks need a PNG
+                          # sixel (foot, Windows Terminal, mlterm and others that can),
+                          # quarters (sharper text, most terminals) or blocks (any
+                          # terminal); sixel, quarters and blocks need a PNG
 width = 30                # columns the picture takes
 
 [colors]

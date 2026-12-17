@@ -254,6 +254,118 @@ pub fn half_blocks(
         .collect()
 }
 
+/// Quarter-block characters by which of their four pixels are drawn in the
+/// foreground: top left 1, top right 2, bottom left 4, bottom right 8.
+const QUARTERS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+fn rgb(c: Color) -> [f32; 3] {
+    match c {
+        Color::Rgb(r, g, b) => [r as f32, g as f32, b as f32],
+        Color::Ansi(_) => [255.0; 3],
+    }
+}
+
+fn mean(colors: &[[f32; 3]]) -> [f32; 3] {
+    let n = colors.len().max(1) as f32;
+    [0, 1, 2].map(|i| colors.iter().map(|c| c[i]).sum::<f32>() / n)
+}
+
+fn error(colors: &[[f32; 3]], to: [f32; 3]) -> f32 {
+    colors
+        .iter()
+        .map(|c| (0..3).map(|i| (c[i] - to[i]).powi(2)).sum::<f32>())
+        .sum()
+}
+
+fn color([r, g, b]: [f32; 3]) -> Color {
+    Color::Rgb(r.round() as u8, g.round() as u8, b.round() as u8)
+}
+
+/// Which of a character's four pixels get the foreground, and the two
+/// colours: the split of the pixels into two groups that's closest to them.
+/// Transparent pixels have to stay background, leaving one colour for the rest.
+fn quarter(pixels: [Option<Color>; 4]) -> (usize, Option<Color>, Option<Color>) {
+    let drawn: Vec<(usize, [f32; 3])> = pixels
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| Some((i, rgb((*p)?))))
+        .collect();
+    if drawn.is_empty() {
+        return (0, None, None);
+    }
+    let all: Vec<[f32; 3]> = drawn.iter().map(|(_, c)| *c).collect();
+    if drawn.len() < 4 {
+        let mask = drawn.iter().fold(0, |m, (i, _)| m | 1 << i);
+        return (mask, Some(color(mean(&all))), None);
+    }
+    let mut best = (error(&all, mean(&all)), 15, mean(&all), None);
+    // Masks with the first pixel in the foreground cover every split once.
+    for mask in (1..15).step_by(2) {
+        let side = |fg: bool| -> Vec<[f32; 3]> {
+            (0..4)
+                .filter(|i| (mask >> i & 1 == 1) == fg)
+                .map(|i| all[i])
+                .collect()
+        };
+        let (front, back) = (side(true), side(false));
+        let (f, b) = (mean(&front), mean(&back));
+        let e = error(&front, f) + error(&back, b);
+        if e < best.0 {
+            best = (e, mask, f, Some(b));
+        }
+    }
+    (best.1, Some(color(best.2)), best.3.map(color))
+}
+
+/// Four pixels per character: twice as sharp across as half blocks, with two
+/// colours per character. `px` is addressed in pixels, `width` in characters.
+pub fn quarters(
+    width: usize,
+    height: usize,
+    px: impl Fn(usize, usize) -> Option<Color>,
+    mode: ColorMode,
+) -> Vec<String> {
+    (0..height.div_ceil(2))
+        .map(|line| {
+            let mut out = String::new();
+            let (mut fg, mut bg) = (None, None);
+            for x in 0..width {
+                let at = |dx: usize, dy: usize| {
+                    let y = line * 2 + dy;
+                    if y < height {
+                        px(x * 2 + dx, y)
+                    } else {
+                        None
+                    }
+                };
+                let (mask, want_fg, want_bg) = quarter([at(0, 0), at(1, 0), at(0, 1), at(1, 1)]);
+                if mode != ColorMode::Off {
+                    if bg != want_bg {
+                        match want_bg {
+                            Some(c) => c.bg(mode, &mut out),
+                            None => out.push_str("\x1b[49m"),
+                        }
+                        bg = want_bg;
+                    }
+                    if mask != 0 && fg != want_fg {
+                        if let Some(c) = want_fg {
+                            c.fg(mode, &mut out);
+                        }
+                        fg = want_fg;
+                    }
+                }
+                out.push(QUARTERS[mask]);
+            }
+            if mode != ColorMode::Off && (fg.is_some() || bg.is_some()) {
+                out.push_str("\x1b[0m");
+            }
+            out
+        })
+        .collect()
+}
+
 /// A sixel image, with empty pixels left see-through. Up to 256 colours
 /// are kept exactly; more are rounded to a fixed palette.
 pub fn sixel(pixels: &[Option<Color>], width: usize, height: usize) -> String {
@@ -478,6 +590,23 @@ mod tests {
         };
         assert_eq!(resize(&faint, 1, 1), [Some(Color::Rgb(255, 255, 255))]);
         assert_eq!(resize(&faint, 2, 1)[1], None);
+    }
+
+    #[test]
+    fn quarters_split_into_two_colours() {
+        let red = Some(Color::Rgb(255, 0, 0));
+        let blue = Some(Color::Rgb(0, 0, 255));
+        assert_eq!(quarter([red, red, blue, blue]), (3, red, blue));
+        assert_eq!(quarter([red, blue, blue, red]), (9, red, blue));
+        assert_eq!(quarter([red, red, red, red]), (15, red, None));
+        assert_eq!(
+            quarter([red, None, None, blue]),
+            (9, Some(Color::Rgb(128, 0, 128)), None)
+        );
+        assert_eq!(quarter([None; 4]), (0, None, None));
+
+        let lines = quarters(1, 2, |x, _| if x == 0 { red } else { None }, ColorMode::Off);
+        assert_eq!(lines, ["▌"]);
     }
 
     #[test]

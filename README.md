@@ -169,8 +169,8 @@ width = 30
 
 kitty, Ghostty, WezTerm and Konsole draw it with the kitty protocol, iTerm2
 with its own, and foot, Windows Terminal, mlterm and other terminals that can
-draw sixels with sixels. Everywhere else it becomes half blocks, like the
-built-in logos.
+draw sixels with sixels. Everywhere else it's drawn with quarter-block
+characters, four pixels to a character.
 
 All of it, from logo files to picture protocols, is in
 [docs/logos.md](docs/logos.md). Missing your distro? PRs are welcome.

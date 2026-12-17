@@ -111,6 +111,7 @@ How it's drawn depends on `protocol`:
 | `kitty` | kitty, Ghostty, WezTerm, Konsole | PNG |
 | `iterm` | iTerm2, WezTerm | PNG, JPEG, GIF |
 | `sixel` | foot, Windows Terminal, mlterm, Contour, and VTE-based terminals built with it | PNG |
+| `quarters` | almost any terminal with colour | PNG |
 | `blocks` | any terminal with colour | PNG |
 
 `auto`, the default, picks the first of these that fits:
@@ -119,25 +120,32 @@ How it's drawn depends on `protocol`:
 2. `iterm` in iTerm2;
 3. `sixel` in foot, mlterm, Contour and Windows Terminal, or in a terminal
    that says it can draw sixels when asked;
-4. `blocks` everywhere else.
+4. `quarters` everywhere else, or `blocks` in the Linux console and on Windows,
+   where the characters `quarters` needs may be missing.
 
 Inside tmux or screen, the outer terminal's variables are still set, but its
 pictures rarely make it through, so `auto` only asks whether sixels work and
-uses `blocks` otherwise.
+draws with characters otherwise.
 
-`blocks` draws the picture with half blocks, two pixels to a character, like
-the built-in logos. It works in every terminal, but a picture becomes only as
-detailed as its width in columns: 30 columns is 30 pixels across. The other
-three show the picture at full resolution.
+The first three show the picture at full resolution. The last two draw it with
+characters, so it's only as detailed as its size in columns:
+
+- `blocks` uses half blocks, two pixels to a character, like the built-in logos.
+  Every pixel keeps its colour, and 30 columns is 30 pixels across.
+- `quarters` uses quarter blocks, four pixels to a character, so 30 columns is
+  60 pixels across: twice as sharp, with edges that step half as far. A
+  character can only hold two colours, so where three or four meet, the closest
+  two are used.
 
 Some things worth knowing:
 
-- Transparent parts of a PNG stay see-through with `sixel` and `blocks`.
-- Sixels and blocks are worked out the first time and kept in the
+- Transparent parts of a PNG stay see-through with `sixel`, `quarters` and
+  `blocks`.
+- Sixels and characters are worked out the first time and kept in the
   [cache](configuration.md#files-hwfetch-keeps) until the file, the width or
   the terminal changes, so even a large picture only slows the first run.
 - `--logo none` turns the picture off along with the logo.
-- Pictures are always on the left, except with `blocks`, which follows
-  `position` like a logo does.
+- Pictures are always on the left, except with `quarters` and `blocks`, which
+  follow `position` like a logo does.
 - The accent still comes from the logo hwfetch would have shown. Set
   `[general] accent` to a colour from your picture to match it.

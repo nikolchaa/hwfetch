@@ -589,7 +589,7 @@ fn graphics_protocol() -> &'static str {
         return if crate::tty::sixel() {
             "sixel"
         } else {
-            "blocks"
+            text_mode()
         };
     }
     if std::env::var_os("KITTY_WINDOW_ID").is_some()
@@ -608,7 +608,17 @@ fn graphics_protocol() -> &'static str {
     {
         "sixel"
     } else {
+        text_mode()
+    }
+}
+
+/// Quarter blocks, except where the characters for them may be missing: the
+/// Linux console and the old Windows console.
+fn text_mode() -> &'static str {
+    if std::env::var("TERM").is_ok_and(|t| t == "linux") || cfg!(windows) {
         "blocks"
+    } else {
+        "quarters"
     }
 }
 
@@ -623,7 +633,7 @@ pub fn image(path: &str, protocol: &str, columns: usize, mode: ColorMode) -> Opt
         p => p,
     };
     let columns = columns.max(1);
-    if matches!(protocol, "sixel" | "blocks") {
+    if matches!(protocol, "sixel" | "blocks" | "quarters") {
         return drawn(path, protocol, columns, mode);
     }
     let bytes = std::fs::read(path).ok()?;
@@ -718,9 +728,13 @@ fn drawn(path: &Path, protocol: &str, columns: usize, mode: ColorMode) -> Option
         let rows = ((columns * img.height) as f64 / img.width as f64 / 2.0)
             .round()
             .max(1.0) as usize;
-        let pixels = crate::picture::resize(&img, columns, rows * 2);
-        let lines =
-            crate::picture::half_blocks(columns, rows * 2, |x, y| pixels[y * columns + x], mode);
+        let lines = if protocol == "quarters" {
+            let pixels = crate::picture::resize(&img, columns * 2, rows * 2);
+            crate::picture::quarters(columns, rows * 2, |x, y| pixels[y * columns * 2 + x], mode)
+        } else {
+            let pixels = crate::picture::resize(&img, columns, rows * 2);
+            crate::picture::half_blocks(columns, rows * 2, |x, y| pixels[y * columns + x], mode)
+        };
         (rows, lines.join("\n"))
     };
     if let Some(cache) = cache {
