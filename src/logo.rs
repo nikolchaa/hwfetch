@@ -558,8 +558,19 @@ pub struct Image {
     pub escape: String,
     pub columns: usize,
     pub rows: usize,
-    /// iTerm2 and sixel leave the cursor under the picture; kitty leaves it in place.
-    pub cursor_below: bool,
+    pub cursor: Cursor,
+}
+
+/// Where the cursor is left once the picture is drawn.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cursor {
+    /// kitty, told not to move it.
+    Stays,
+    /// iTerm2: on the line under the picture.
+    Below,
+    /// Sixel terminals disagree, so the lines are made first and the
+    /// cursor saved and put back around the picture.
+    Restored,
 }
 
 pub enum Picture {
@@ -571,6 +582,16 @@ pub enum Picture {
 fn graphics_protocol() -> &'static str {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let term = var("TERM");
+    // A multiplexer keeps the outer terminal's variables but rarely passes
+    // its pictures through, so only what it answers itself counts there.
+    let multiplexed = !var("TMUX").is_empty() || !var("STY").is_empty();
+    if multiplexed {
+        return if crate::tty::sixel() {
+            "sixel"
+        } else {
+            "blocks"
+        };
+    }
     if std::env::var_os("KITTY_WINDOW_ID").is_some()
         || term.contains("kitty")
         || ["ghostty", "WezTerm"].contains(&var("TERM_PROGRAM").as_str())
@@ -583,6 +604,7 @@ fn graphics_protocol() -> &'static str {
         || term.contains("mlterm")
         || term == "contour"
         || std::env::var_os("WT_SESSION").is_some()
+        || crate::tty::sixel()
     {
         "sixel"
     } else {
@@ -632,7 +654,11 @@ pub fn image(path: &str, protocol: &str, columns: usize, mode: ColorMode) -> Opt
         escape,
         columns,
         rows,
-        cursor_below: protocol == "iterm",
+        cursor: if protocol == "iterm" {
+            Cursor::Below
+        } else {
+            Cursor::Stays
+        },
     }))
 }
 
@@ -660,7 +686,7 @@ fn drawn(path: &Path, protocol: &str, columns: usize, mode: ColorMode) -> Option
             escape: body.to_string(),
             columns,
             rows,
-            cursor_below: true,
+            cursor: Cursor::Restored,
         }),
         _ => Picture::Blocks(body.split('\n').map(String::from).collect(), columns),
     };

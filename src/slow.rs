@@ -451,61 +451,11 @@ fn opencl(_: &Module) -> Vec<Vars> {
     }
 }
 
-/// The terminal's own foreground and background, asked for with OSC 10
-/// and 11. A device attributes query goes last: every terminal answers it,
-/// so the wait ends there instead of at the timeout when the colours aren't
-/// supported.
+/// The terminal's own foreground and background, asked for with OSC 10 and 11.
 #[cfg(unix)]
 fn terminal_theme(m: &Module) -> Vec<Vars> {
-    use std::io::Write;
-    use std::os::fd::AsRawFd;
-    if unsafe { libc::isatty(libc::STDOUT_FILENO) } == 0 {
-        return Vec::new();
-    }
-    let Ok(mut tty) = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")
-    else {
-        return Vec::new();
-    };
-    let fd = tty.as_raw_fd();
-    let mut saved: libc::termios = unsafe { std::mem::zeroed() };
-    if unsafe { libc::tcgetattr(fd, &mut saved) } != 0 {
-        return Vec::new();
-    }
-    let mut raw = saved;
-    raw.c_lflag &= !(libc::ICANON | libc::ECHO);
-    raw.c_cc[libc::VMIN] = 0;
-    raw.c_cc[libc::VTIME] = 0;
-    unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) };
-
-    let deadline = std::time::Instant::now() + Duration::from_millis(m.timeout.unwrap_or(200));
-    let mut reply = Vec::new();
-    if tty
-        .write_all(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c")
-        .is_ok()
-    {
-        while !answered(&reply) {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            let mut poll = libc::pollfd {
-                fd,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            if left.is_zero() || unsafe { libc::poll(&mut poll, 1, left.as_millis() as i32) } <= 0 {
-                break;
-            }
-            let mut buf = [0u8; 256];
-            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-            if n <= 0 {
-                break;
-            }
-            reply.extend_from_slice(&buf[..n as usize]);
-        }
-    }
-    unsafe { libc::tcsetattr(fd, libc::TCSANOW, &saved) };
-
+    let timeout = Duration::from_millis(m.timeout.unwrap_or(200));
+    let reply = crate::tty::ask(b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\", timeout);
     let text = String::from_utf8_lossy(&reply);
     let (Some(fg), Some(bg)) = (osc_color(&text, "10"), osc_color(&text, "11")) else {
         return Vec::new();
@@ -517,15 +467,6 @@ fn terminal_theme(m: &Module) -> Vec<Vars> {
         ("bg", hex(bg)),
         ("mode", if luma < 128.0 { "Dark" } else { "Light" }.into()),
     ]]
-}
-
-/// Whether the device attributes reply, `ESC [ ? ... c`, has come in.
-#[cfg(unix)]
-fn answered(reply: &[u8]) -> bool {
-    reply
-        .windows(3)
-        .position(|w| w == b"\x1b[?")
-        .is_some_and(|i| reply[i..].contains(&b'c'))
 }
 
 /// `ESC ] 10 ; rgb:ffff/ffff/ffff` with 1 to 4 hex digits a channel.

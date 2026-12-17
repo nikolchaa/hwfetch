@@ -18,6 +18,7 @@ mod plist;
 mod slow;
 mod style;
 mod system;
+mod tty;
 mod usage;
 #[cfg(windows)]
 mod windows;
@@ -761,9 +762,18 @@ fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -
 }
 
 fn beside_picture(cfg: &Config, img: &logo::Image, text: &[String]) -> String {
-    let mut out = img.escape.clone();
-    if img.cursor_below {
-        out.push_str(&format!("\r\x1b[{}A", img.rows));
+    let mut out = String::new();
+    match img.cursor {
+        logo::Cursor::Stays => out.push_str(&img.escape),
+        logo::Cursor::Below => {
+            out.push_str(&img.escape);
+            out.push_str(&format!("\r\x1b[{}A", img.rows));
+        }
+        logo::Cursor::Restored => {
+            // Scrolling first, so the saved position still holds afterwards.
+            out.push_str(&"\n".repeat(img.rows));
+            out.push_str(&format!("\x1b[{}A\x1b7{}\x1b8", img.rows, img.escape));
+        }
     }
     let gap = " ".repeat(cfg.logo.gap);
     for i in 0..img.rows.max(text.len()) {
