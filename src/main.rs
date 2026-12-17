@@ -576,21 +576,21 @@ impl Plan {
                     Some(_) => "the command printed nothing, failed or ran past its timeout",
                     None => empty_reason(name),
                 };
-                out.push_str(&format!("  empty   {name:<15}{why}{t}\n"));
+                out.push_str(&format!("  empty   {name:<16}{why}{t}\n"));
             } else if shown == 0 {
                 let why = lines
                     .iter()
                     .find_map(|l| l.missing.clone())
                     .map(|k| format!("the format needs {{{k}}}, which this system doesn't report"))
                     .unwrap_or_else(|| "the format produced nothing".into());
-                out.push_str(&format!("  hidden  {name:<15}{why}{t}\n"));
+                out.push_str(&format!("  hidden  {name:<16}{why}{t}\n"));
             } else {
                 let what = if lines.len() == 1 {
                     "1 line".into()
                 } else {
                     format!("{shown} lines")
                 };
-                out.push_str(&format!("  ok      {name:<15}{what}{t}\n"));
+                out.push_str(&format!("  ok      {name:<16}{what}{t}\n"));
             }
         }
         if !info.warnings.is_empty() {
