@@ -258,7 +258,7 @@ format = "{kind}"
 
 [module.cpu_cache]
 label = "CPU Cache"
-format = "[L1d: {l1d}, ][L1i: {l1i}, ][L2: {l2}, ][L3: {l3}]"
+format = "[L1d: {l1d}][, L1i: {l1i}][, L2: {l2}][, L3: {l3}]"
 
 [module.wallpaper]
 label = "Wallpaper"

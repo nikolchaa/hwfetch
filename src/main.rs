@@ -392,19 +392,40 @@ const LAYOUT: [&str; 3] = ["break", "underline", "palette"];
 /// Why a module came back empty, for `--doctor`.
 fn empty_reason(module: &str) -> &'static str {
     match module {
+        "keyboard" | "mouse" | "gamepad" | "camera" | "btrfs" | "bootmgr" | "login_manager"
+        | "media" | "opengl" | "wm_theme" | "icons"
+            if !cfg!(target_os = "linux") =>
+        {
+            "hwfetch only reads this on Linux so far"
+        }
+        "wifi" if cfg!(windows) => "not on Wi-Fi, or the terminal has no location access",
+        "wifi" if cfg!(target_os = "macos") => {
+            "hwfetch only reads this on Linux and Windows so far"
+        }
+        "loadavg" | "terminal_theme" | "cpu_usage" | "disk_io" | "net_io" if cfg!(windows) => {
+            "hwfetch doesn't read this on Windows yet"
+        }
         "host" | "bios" | "board" | "chassis" => {
             "no DMI information (common in containers and some VMs)"
         }
         "packages" => "no supported package database was found",
         "battery" => "no battery reported",
-        "power_adapter" => "no mains adapter under /sys/class/power_supply",
-        "brightness" => "no backlight under /sys/class/backlight",
+        "power_adapter" if cfg!(target_os = "linux") => {
+            "no mains adapter under /sys/class/power_supply"
+        }
+        "power_adapter" => "no power adapter, or no battery that would need one",
+        "brightness" if cfg!(target_os = "linux") => "no backlight under /sys/class/backlight",
+        "brightness" => "no built-in display whose brightness can be read",
         "wifi" => "NetworkManager reports no active Wi-Fi connection",
         "media" => "no MPRIS media player is running",
         "terminal_font" => "the terminal isn't one hwfetch knows, or its config couldn't be read",
-        "theme" | "icons" | "font" | "cursor" | "wm_theme" | "wallpaper" => {
+        "theme" | "icons" | "font" | "cursor" | "wm_theme" | "wallpaper"
+            if cfg!(target_os = "linux") =>
+        {
             "no settings found for this desktop ($XDG_CURRENT_DESKTOP)"
         }
+        "theme" | "font" | "cursor" | "wallpaper" => "the setting couldn't be read",
+        "de" if cfg!(windows) => "Windows has no desktop environment to name",
         "de" => "$XDG_CURRENT_DESKTOP isn't set",
         "wm" => "no known window manager for this desktop",
         "swap" => "no swap is configured",
@@ -415,12 +436,17 @@ fn empty_reason(module: &str) -> &'static str {
         "public_ip" | "weather" => "the request failed or timed out",
         "local_ip" => "no interface that is up has an IPv4 address",
         "terminal_size" => "standard output isn't a terminal",
-        "users" => "logind reports no sessions",
-        "sound" => "no sound cards in /proc/asound",
+        "users" if cfg!(target_os = "linux") => "logind reports no sessions",
+        "users" => "no logged-in users were found",
+        "sound" if cfg!(target_os = "linux") => "no sound cards in /proc/asound",
+        "sound" => "no sound output device was found",
         "bluetooth" => "no Bluetooth adapter",
         "opencl" => "no OpenCL loader or platform is installed",
         "physical_disk" => "no drives were reported",
-        "physical_memory" => "the memory modules couldn't be read (Linux needs root for them)",
+        "physical_memory" if cfg!(target_os = "linux") => {
+            "the memory modules couldn't be read (Linux needs root for them)"
+        }
+        "physical_memory" => "no separate memory modules were reported",
         "tpm" => "no TPM was found",
         "bootmgr" => "not booted through UEFI, or its variables aren't readable",
         "login_manager" => "no display-manager.service is enabled",
