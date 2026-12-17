@@ -109,6 +109,9 @@ size_unit = "decimal"
 [colors]
 key = "bold #7aa2f7"
 
+[module.memory]
+format = "{bar} {used} / {total} ({percent}%)"
+
 [module.cpu]
 label = "Processor"
 format = "{vendor} {cores}c/{threads}t[ @ {freq}]"
@@ -125,6 +128,10 @@ placeholder listed, and `hwfetch --print-config` prints it.
 - **Colours** can be names (`red`, `bright-blue`), palette numbers (`0`-`255`),
   hex (`#f067d8`) or `accent`, which follows the logo. Add `bold`, `dim`,
   `italic` or `underline`.
+- **Usage colours:** `{percent}` and `{temp}` turn green, yellow or red as
+  they climb (battery and Wi-Fi signal the other way), and `{bar}` draws a
+  meter for memory, swap, disks, battery, CPU usage, brightness and Wi-Fi.
+  The `[usage]` table sets the colours, the levels and the bar's characters.
 - **Your own lines:** add a name to `modules` and give it a
   `[module.<name>]` table with a `label` and `format`.
 

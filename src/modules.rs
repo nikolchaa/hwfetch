@@ -76,9 +76,31 @@ pub fn section(module: &str) -> Option<Section> {
     })
 }
 
+/// Which way a module's percentage gets worse, for usage colours.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Worse {
+    Higher,
+    Lower,
+    Neither,
+}
+
+/// The value a module's `{bar}` and usage colour follow.
+pub fn gauge(module: &str) -> Option<(&'static str, Worse)> {
+    Some(match module {
+        "memory" | "swap" | "disk" | "cpu_usage" => ("percent", Worse::Higher),
+        "battery" => ("percent", Worse::Lower),
+        "wifi" => ("signal", Worse::Lower),
+        "brightness" => ("percent", Worse::Neither),
+        _ => return None,
+    })
+}
+
 pub struct Units {
     unit: SizeUnit,
     precision: usize,
+    bar_width: usize,
+    bar_full: String,
+    bar_empty: String,
 }
 
 impl Units {
@@ -86,7 +108,20 @@ impl Units {
         Units {
             unit: cfg.general.size_unit,
             precision: cfg.general.precision,
+            bar_width: cfg.usage.bar_width,
+            bar_full: cfg.usage.bar_full.clone(),
+            bar_empty: cfg.usage.bar_empty.clone(),
         }
+    }
+
+    /// The filled and empty parts of `{bar}` at `percent`.
+    pub fn bar(&self, percent: f64) -> (String, String) {
+        let full = ((percent.clamp(0.0, 100.0) * self.bar_width as f64 / 100.0).round() as usize)
+            .min(self.bar_width);
+        (
+            self.bar_full.repeat(full),
+            self.bar_empty.repeat(self.bar_width - full),
+        )
     }
 
     fn size(&self, mb: u64) -> String {
@@ -122,6 +157,23 @@ fn ghz(mhz: u32) -> String {
 
 /// One entry per line the module prints; empty when there's nothing to show.
 pub fn collect(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> {
+    let mut lines = values(name, info, module, units);
+    if let Some((key, _)) = gauge(name) {
+        for vars in &mut lines {
+            let percent = vars
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.parse::<f64>());
+            if let Some(Ok(p)) = percent {
+                let (full, empty) = units.bar(p);
+                vars.push(("bar", full + &empty));
+            }
+        }
+    }
+    lines
+}
+
+fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> {
     let mut out = Vec::new();
     match name {
         "title" => out.push(vec![

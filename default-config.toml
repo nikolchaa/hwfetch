@@ -53,6 +53,18 @@ key = "bold accent"
 separator = "default"
 value = "default"
 
+# How {percent}, {temp} and {bar} show how full or hot something is. The
+# first colour is for low values, the second from levels[0] and the third
+# from levels[1]; battery and Wi-Fi signal count down, so they turn red when
+# low. Use colors = [] to leave them plain.
+[usage]
+colors = ["green", "yellow", "red"]
+levels = [50, 80]         # percent
+temp_levels = [60, 80]    # degrees Celsius
+bar_width = 10
+bar_full = "━"
+bar_empty = "─"
+
 [module.title]
 format = "{user}@{host}"
 
@@ -132,17 +144,18 @@ format = '{model}[ \[{kind}\]]'
 [module.memory]
 label = "Memory"
 format = "{used} / {total} ({percent}%)"
-# also: {available}
+# also: {available} {bar}
 
 [module.swap]
 label = "Swap"
 format = "{used} / {total} ({percent}%)"
+# also: {bar}
 
 [module.disk]
 label = "Disk ({mount})"
 format = "{used} / {total} ({percent}%)[ - {fs}]"
 mounts = ["/", "C:\\"]    # or ["*"] for every volume
-# also: {available} {name}
+# also: {available} {name} {bar}
 
 [module.display]
 label = "Display[ ({name})]"
@@ -152,7 +165,7 @@ format = '{width}x{height}[ @ {refresh} Hz][ in {inches}"][ \[{kind}\]]'
 [module.battery]
 label = "Battery[ ({model})]"
 format = '{percent}%[ \[{state}\]]'
-# also: {vendor} {health} {cycles}
+# also: {vendor} {health} {cycles} {bar}
 
 [module.locale]
 label = "Locale"
@@ -206,6 +219,7 @@ format = "{servers}"
 [module.brightness]
 label = "Brightness[ ({name})]"
 format = "{percent}%"
+# also: {bar}
 
 [module.sound]
 label = "Sound"
@@ -245,12 +259,13 @@ format = "{title}[ - {artist}][ ({status})]"
 [module.wifi]
 label = "Wi-Fi"
 format = "{ssid}[ ({signal}%)]"
-# also: {interface}
+# also: {interface} {bar}
 
 [module.cpu_usage]
 label = "CPU Usage"
 format = "{percent}%"
 interval = 200
+# also: {bar}
 
 [module.disk_io]
 label = "Disk IO"

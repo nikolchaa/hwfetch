@@ -131,6 +131,16 @@ impl Style {
             out.push_str(text);
             return;
         }
+        self.start(mode, out);
+        out.push_str(text);
+        out.push_str("\x1b[0m");
+    }
+
+    /// The escapes that turn this style on, with no reset after.
+    pub fn start(&self, mode: ColorMode, out: &mut String) {
+        if mode == ColorMode::Off {
+            return;
+        }
         for (on, code) in [
             (self.bold, "1"),
             (self.dim, "2"),
@@ -144,8 +154,6 @@ impl Style {
         if let Some(fg) = self.fg {
             fg.fg(mode, out);
         }
-        out.push_str(text);
-        out.push_str("\x1b[0m");
     }
 }
 

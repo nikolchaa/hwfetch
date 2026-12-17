@@ -12,6 +12,7 @@ pub struct Config {
     pub general: General,
     pub logo: Logo,
     pub colors: Colors,
+    pub usage: Usage,
     #[serde(default)]
     pub module: HashMap<String, Module>,
 }
@@ -77,6 +78,17 @@ pub struct Colors {
     pub value: String,
 }
 
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Usage {
+    pub colors: Vec<String>,
+    pub levels: [u8; 2],
+    pub temp_levels: [u8; 2],
+    pub bar_width: usize,
+    pub bar_full: String,
+    pub bar_empty: String,
+}
+
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Module {
@@ -93,6 +105,11 @@ pub struct Module {
     pub timeout: Option<u64>,
     pub url: Option<String>,
     pub location: Option<String>,
+}
+
+#[cfg(test)]
+pub fn defaults() -> Config {
+    Config::deserialize(DEFAULT.parse::<toml::Table>().unwrap()).unwrap()
 }
 
 pub fn default_path() -> Option<PathBuf> {

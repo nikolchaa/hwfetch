@@ -12,6 +12,7 @@ mod modules;
 mod packages;
 mod slow;
 mod style;
+mod usage;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -583,6 +584,7 @@ impl Plan {
         let key_default = style("colors.key", &colors.key)?;
         let value_default = style("colors.value", &colors.value)?;
         let units = modules::Units::new(cfg);
+        let levels = usage::Levels::new(&cfg.usage, accent)?;
 
         let mut lines = Vec::new();
         let mut title_width = 0;
@@ -620,11 +622,18 @@ impl Plan {
                 }
                 name => {
                     for vars in modules::collect(name, info, m, &units) {
-                        let get =
-                            |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
+                        let painted = levels.paint(name, &vars, &units, mode);
+                        let get = |k: &str| {
+                            painted
+                                .iter()
+                                .chain(&vars)
+                                .find(|(n, _)| *n == k)
+                                .map(|(_, v)| v.as_str())
+                        };
                         let Some(text) = step.format.as_ref().and_then(|f| f.render(&get)) else {
                             continue;
                         };
+                        let text = levels.finish(text, value, mode);
                         let mut s = String::new();
                         if name == "title" {
                             title_width = text.width();
