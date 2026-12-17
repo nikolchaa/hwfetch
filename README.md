@@ -162,14 +162,29 @@ match: arch archarm archlinux
 ............1111
 ```
 
-Terminals that can draw pictures (kitty, Ghostty, WezTerm, Konsole and iTerm2)
-can show an image instead:
+A logo can also be ASCII art: any text where `$1`-`$9` switch to a colour
+from the `colors:` line (or the terminal's own palette without one) and `$$`
+is a dollar sign.
+
+```
+colors: #f067d8 #4cc9f0
+
+$1  /\_/\
+$1 ( $2o.o$1 )
+$1  > ^ <
+```
+
+Or show a picture instead:
 
 ```toml
 [logo]
 image = "~/Pictures/logo.png"
 width = 30
 ```
+
+kitty, Ghostty, WezTerm and Konsole draw it with the kitty protocol, iTerm2
+with its own, and foot, Windows Terminal and mlterm with sixels. Any other
+terminal gets the PNG as half blocks, like the built-in logos.
 
 Logos you put in `~/.config/hwfetch/logos/` work like built-in ones: pick them
 by name, or give them a `match:` line and they're chosen automatically. In the

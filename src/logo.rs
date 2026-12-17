@@ -3,6 +3,8 @@ use std::path::Path;
 
 use hwinfo_core::Os;
 
+use unicode_width::UnicodeWidthStr;
+
 use crate::style::{Color, ColorMode};
 
 macro_rules! builtin {
@@ -51,14 +53,23 @@ pub const ACCENT: Color = Color::Rgb(240, 103, 216);
 pub struct Logo {
     pub name: String,
     pub colors: Vec<Color>,
-    rows: Vec<Vec<u8>>,
+    art: Art,
     width: usize,
 }
 
+enum Art {
+    /// Palette numbers, 0 for empty, two rows to a line.
+    Pixels(Vec<Vec<u8>>),
+    /// Runs of text, each in a palette number, 0 for the terminal's own colour.
+    Text(Vec<Vec<(u8, String)>>),
+}
+
 impl Logo {
+    /// A grid of `.` and `1`-`9` is pixel art; anything else is text where
+    /// `$1`-`$9` (or `${c1}`) switch colours and `$$` is a dollar sign.
     pub fn parse(name: &str, text: &str) -> Result<Logo, String> {
         let mut colors = Vec::new();
-        let mut rows = Vec::new();
+        let mut body = Vec::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim_end();
             if let Some(list) = line.strip_prefix("colors:") {
@@ -68,31 +79,56 @@ impl Logo {
                             .ok_or_else(|| format!("{name}:{}: `{c}` is not a colour", n + 1))?,
                     );
                 }
-            } else if line.starts_with("match:") || (line.is_empty() && rows.is_empty()) {
-                continue;
-            } else {
-                let row = line
-                    .bytes()
-                    .map(|b| match b {
-                        b'.' | b' ' => Ok(0),
-                        b'1'..=b'9' if ((b - b'0') as usize) <= colors.len() => Ok(b - b'0'),
-                        _ => Err(format!("{name}:{}: `{}` has no colour", n + 1, b as char)),
-                    })
-                    .collect::<Result<Vec<u8>, String>>()?;
-                rows.push(row);
+            } else if !(line.starts_with("match:") || (line.is_empty() && body.is_empty())) {
+                body.push((n, line));
             }
         }
-        while rows.last().is_some_and(|r| r.iter().all(|&c| c == 0)) {
-            rows.pop();
+        while body.last().is_some_and(|(_, l)| l.is_empty()) {
+            body.pop();
         }
-        if rows.is_empty() {
+        let pixels = body
+            .iter()
+            .all(|(_, l)| l.bytes().all(|b| matches!(b, b'.' | b' ' | b'1'..=b'9')));
+        let (art, width) = if pixels {
+            let mut rows = body
+                .iter()
+                .map(|(n, line)| {
+                    line.bytes()
+                        .map(|b| match b {
+                            b'1'..=b'9' if ((b - b'0') as usize) > colors.len() => {
+                                Err(format!("{name}:{}: `{}` has no colour", n + 1, b as char))
+                            }
+                            b'1'..=b'9' => Ok(b - b'0'),
+                            _ => Ok(0),
+                        })
+                        .collect::<Result<Vec<u8>, String>>()
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            while rows.last().is_some_and(|r| r.iter().all(|&c| c == 0)) {
+                rows.pop();
+            }
+            let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+            (Art::Pixels(rows), width)
+        } else {
+            let mut color = 0;
+            let rows: Vec<Vec<(u8, String)>> = body
+                .iter()
+                .map(|(_, line)| text_runs(line, &mut color))
+                .collect();
+            let width = rows
+                .iter()
+                .map(|r| r.iter().map(|(_, t)| t.width()).sum::<usize>())
+                .max()
+                .unwrap_or(0);
+            (Art::Text(rows), width)
+        };
+        if width == 0 {
             return Err(format!("{name}: no pixels"));
         }
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
         Ok(Logo {
             name: name.to_string(),
             colors,
-            rows,
+            art,
             width,
         })
     }
@@ -109,8 +145,11 @@ impl Logo {
     }
 
     pub fn recolor(&mut self, colors: &[Color]) {
-        for (slot, c) in self.colors.iter_mut().zip(colors) {
-            *slot = *c;
+        for (i, c) in colors.iter().enumerate() {
+            match self.colors.get_mut(i) {
+                Some(slot) => *slot = *c,
+                None => self.colors.push(*c),
+            }
         }
     }
 
@@ -122,59 +161,101 @@ impl Logo {
         self.width
     }
 
+    fn color(&self, i: u8) -> Color {
+        self.colors
+            .get(i as usize - 1)
+            .copied()
+            .unwrap_or(Color::Ansi(i))
+    }
+
     pub fn accent(&self) -> Color {
-        self.colors.first().copied().unwrap_or(ACCENT)
-    }
-
-    /// Two pixel rows per line, drawn with half blocks so pixels come out square.
-    pub fn render(&self, mode: ColorMode) -> Vec<String> {
-        let px = |y: usize, x: usize| {
-            self.rows
-                .get(y)
-                .and_then(|r| r.get(x))
-                .copied()
-                .unwrap_or(0)
+        let first_used = match &self.art {
+            Art::Text(rows) => rows.iter().flatten().map(|(c, _)| *c).find(|&c| c > 0),
+            Art::Pixels(_) => None,
         };
-        let color = |i: u8| self.colors[i as usize - 1];
-
-        (0..self.rows.len().div_ceil(2))
-            .map(|line| {
-                let mut out = String::new();
-                let (mut fg, mut bg) = (None, None);
-                for x in 0..self.width {
-                    let (top, bottom) = (px(line * 2, x), px(line * 2 + 1, x));
-                    let (want_fg, want_bg, ch) = match (top, bottom) {
-                        (0, 0) => (fg, None, ' '),
-                        (t, 0) => (Some(color(t)), None, '▀'),
-                        (0, b) => (Some(color(b)), None, '▄'),
-                        (t, b) if color(t) == color(b) => (Some(color(t)), None, '█'),
-                        (t, b) if mode == ColorMode::Off => (Some(color(t)), Some(color(b)), '█'),
-                        (t, b) => (Some(color(t)), Some(color(b)), '▀'),
-                    };
-                    if mode != ColorMode::Off {
-                        if bg != want_bg {
-                            match want_bg {
-                                Some(c) => c.bg(mode, &mut out),
-                                None => out.push_str("\x1b[49m"),
-                            }
-                            bg = want_bg;
-                        }
-                        if fg != want_fg {
-                            if let Some(c) = want_fg {
-                                c.fg(mode, &mut out);
-                            }
-                            fg = want_fg;
-                        }
-                    }
-                    out.push(ch);
-                }
-                if mode != ColorMode::Off && fg.is_some() {
-                    out.push_str("\x1b[0m");
-                }
-                out
-            })
-            .collect()
+        match (self.colors.first(), first_used) {
+            (Some(c), _) => *c,
+            (None, Some(i)) => self.color(i),
+            (None, None) => ACCENT,
+        }
     }
+
+    pub fn render(&self, mode: ColorMode) -> Vec<String> {
+        match &self.art {
+            Art::Pixels(rows) => {
+                let px = |x: usize, y: usize| {
+                    let i = rows.get(y)?.get(x).copied().filter(|&i| i > 0)?;
+                    Some(self.color(i))
+                };
+                crate::picture::half_blocks(self.width, rows.len(), px, mode)
+            }
+            Art::Text(rows) => rows
+                .iter()
+                .map(|row| {
+                    let mut out = String::new();
+                    let mut width = 0;
+                    for (i, text) in row {
+                        if mode != ColorMode::Off {
+                            match i {
+                                0 => out.push_str("\x1b[39m"),
+                                &i => self.color(i).fg(mode, &mut out),
+                            }
+                        }
+                        out.push_str(text);
+                        width += text.width();
+                    }
+                    if mode != ColorMode::Off && !row.is_empty() {
+                        out.push_str("\x1b[0m");
+                    }
+                    out.push_str(&" ".repeat(self.width - width));
+                    out
+                })
+                .collect(),
+        }
+    }
+}
+
+fn text_runs(line: &str, color: &mut u8) -> Vec<(u8, String)> {
+    let mut runs: Vec<(u8, String)> = Vec::new();
+    let mut rest = line;
+    while let Some(c) = rest.chars().next() {
+        let code = if c == '$' {
+            let digit = |s: &str| s.bytes().next().filter(|b| (b'1'..=b'9').contains(b));
+            if rest[1..].starts_with('$') {
+                rest = &rest[2..];
+                Some(None)
+            } else if let Some(d) = digit(&rest[1..]) {
+                rest = &rest[2..];
+                Some(Some(d - b'0'))
+            } else if let Some(d) = rest
+                .strip_prefix("${c")
+                .and_then(|r| digit(r).filter(|_| r[1..].starts_with('}')))
+            {
+                rest = &rest[5..];
+                Some(Some(d - b'0'))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let ch = match code {
+            Some(Some(d)) => {
+                *color = d;
+                continue;
+            }
+            Some(None) => '$',
+            None => {
+                rest = &rest[c.len_utf8()..];
+                c
+            }
+        };
+        match runs.last_mut() {
+            Some((last, text)) if *last == *color => text.push(ch),
+            _ => runs.push((*color, ch.to_string())),
+        }
+    }
+    runs
 }
 
 /// `auto`, `none`, a path, a name from the user's logo folder, or a built-in.
@@ -477,36 +558,54 @@ pub struct Image {
     pub escape: String,
     pub columns: usize,
     pub rows: usize,
-    /// iTerm2 leaves the cursor under the picture; kitty leaves it in place.
+    /// iTerm2 and sixel leave the cursor under the picture; kitty leaves it in place.
     pub cursor_below: bool,
 }
 
-pub fn image(path: &str, protocol: &str, columns: usize) -> Option<Image> {
+pub enum Picture {
+    Escape(Image),
+    /// Half-block lines, laid out like a logo.
+    Blocks(Vec<String>, usize),
+}
+
+fn graphics_protocol() -> &'static str {
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let term = var("TERM");
+    if std::env::var_os("KITTY_WINDOW_ID").is_some()
+        || term.contains("kitty")
+        || ["ghostty", "WezTerm"].contains(&var("TERM_PROGRAM").as_str())
+        || std::env::var_os("KONSOLE_VERSION").is_some()
+    {
+        "kitty"
+    } else if var("TERM_PROGRAM") == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
+        "iterm"
+    } else if term.starts_with("foot")
+        || term.contains("mlterm")
+        || term == "contour"
+        || std::env::var_os("WT_SESSION").is_some()
+    {
+        "sixel"
+    } else {
+        "blocks"
+    }
+}
+
+pub fn image(path: &str, protocol: &str, columns: usize, mode: ColorMode) -> Option<Picture> {
     let expanded = match path.strip_prefix("~/") {
         Some(rest) => Path::new(&std::env::var_os("HOME")?).join(rest),
         None => Path::new(path).to_path_buf(),
     };
     let path = expanded.as_path();
     let protocol = match protocol {
-        "auto" => {
-            let var = |k: &str| std::env::var(k).unwrap_or_default();
-            if std::env::var_os("KITTY_WINDOW_ID").is_some()
-                || var("TERM").contains("kitty")
-                || ["ghostty", "WezTerm"].contains(&var("TERM_PROGRAM").as_str())
-                || std::env::var_os("KONSOLE_VERSION").is_some()
-            {
-                "kitty"
-            } else if var("TERM_PROGRAM") == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
-                "iterm"
-            } else {
-                return None;
-            }
-        }
+        "auto" => graphics_protocol(),
         p => p,
     };
+    let columns = columns.max(1);
+    if matches!(protocol, "sixel" | "blocks") {
+        return drawn(path, protocol, columns, mode);
+    }
     let bytes = std::fs::read(path).ok()?;
     let (w, h) = image_size(&bytes)?;
-    let columns = columns.max(1);
     // A terminal cell is about twice as tall as it is wide.
     let rows = ((columns as f64 * h as f64 / w as f64) / 2.0)
         .round()
@@ -529,12 +628,82 @@ pub fn image(path: &str, protocol: &str, columns: usize) -> Option<Image> {
         ),
         _ => return None,
     };
-    Some(Image {
+    Some(Picture::Escape(Image {
         escape,
         columns,
         rows,
         cursor_below: protocol == "iterm",
-    })
+    }))
+}
+
+/// A PNG as sixels or half blocks. The result is cached until the file,
+/// the width or the terminal changes, since big pictures take a while.
+fn drawn(path: &Path, protocol: &str, columns: usize, mode: ColorMode) -> Option<Picture> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    let (cell_w, cell_h) = match protocol {
+        "sixel" => crate::picture::cell_pixels().unwrap_or((10, 20)),
+        _ => (1, 2),
+    };
+    let key = format!(
+        "{}\t{mtime}\t{}\t{protocol}\t{columns}\t{cell_w}x{cell_h}\t{mode:?}",
+        path.display(),
+        meta.len()
+    );
+    let picture = |rows: usize, body: &str| match protocol {
+        "sixel" => Picture::Escape(Image {
+            escape: body.to_string(),
+            columns,
+            rows,
+            cursor_below: true,
+        }),
+        _ => Picture::Blocks(body.split('\n').map(String::from).collect(), columns),
+    };
+
+    let cache = crate::env::cache_dir().map(|d| d.join("picture"));
+    if let Some(text) = cache.as_ref().and_then(|c| std::fs::read_to_string(c).ok()) {
+        let hit = text
+            .strip_prefix(&key)
+            .and_then(|r| r.strip_prefix('\n'))
+            .and_then(|r| r.split_once('\n'))
+            .and_then(|(rows, body)| Some((rows.parse().ok()?, body)));
+        if let Some((rows, body)) = hit {
+            return Some(picture(rows, body));
+        }
+    }
+
+    let img = crate::picture::decode_png(&std::fs::read(path).ok()?)?;
+    let (rows, body) = if protocol == "sixel" {
+        let px_w = columns * cell_w;
+        let px_h = ((px_w * img.height) as f64 / img.width as f64)
+            .round()
+            .max(1.0) as usize;
+        let pixels = crate::picture::resize(&img, px_w, px_h);
+        (
+            px_h.div_ceil(cell_h),
+            crate::picture::sixel(&pixels, px_w, px_h),
+        )
+    } else {
+        let rows = ((columns * img.height) as f64 / img.width as f64 / 2.0)
+            .round()
+            .max(1.0) as usize;
+        let pixels = crate::picture::resize(&img, columns, rows * 2);
+        let lines =
+            crate::picture::half_blocks(columns, rows * 2, |x, y| pixels[y * columns + x], mode);
+        (rows, lines.join("\n"))
+    };
+    if let Some(cache) = cache {
+        if let Some(dir) = cache.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(cache, format!("{key}\n{rows}\n{body}"));
+    }
+    Some(picture(rows, &body))
 }
 
 /// Width and height from a PNG, JPEG or GIF header.

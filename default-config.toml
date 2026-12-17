@@ -42,8 +42,10 @@ name = "auto"             # a built-in name, a name from ~/.config/hwfetch/logos
 colors = []               # replaces the logo's colours in order, e.g. ["#ff0000", "blue"]
 position = "left"         # left or top
 gap = 3
-image = ""                # a picture to show instead, in terminals that can draw them
-protocol = "auto"         # auto, kitty (kitty, Ghostty, WezTerm, Konsole) or iterm (iTerm2, WezTerm)
+image = ""                # a picture to show instead of the logo
+protocol = "auto"         # auto, kitty (kitty, Ghostty, WezTerm, Konsole), iterm (iTerm2, WezTerm),
+                          # sixel (foot, Windows Terminal, mlterm) or blocks (any terminal);
+                          # sixel and blocks need a PNG
 width = 30                # columns the picture takes
 
 [colors]

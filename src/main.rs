@@ -10,6 +10,7 @@ mod info;
 mod logo;
 mod modules;
 mod packages;
+mod picture;
 mod slow;
 mod style;
 mod usage;
@@ -660,23 +661,16 @@ impl Plan {
 
 fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -> String {
     let picture = (!cfg.logo.image.is_empty() && cfg.logo.name != "none")
-        .then(|| logo::image(&cfg.logo.image, &cfg.logo.protocol, cfg.logo.width))
+        .then(|| logo::image(&cfg.logo.image, &cfg.logo.protocol, cfg.logo.width, mode))
         .flatten();
-    if let Some(img) = picture {
-        let mut out = img.escape.clone();
-        if img.cursor_below {
-            out.push_str(&format!("\r\x1b[{}A", img.rows));
-        }
-        let gap = " ".repeat(cfg.logo.gap);
-        for i in 0..img.rows.max(text.len()) {
-            if let Some(t) = text.get(i) {
-                out.push_str(&format!("\x1b[{}C{gap}{t}", img.columns));
-            }
-            out.push('\n');
-        }
-        return out;
-    }
-    let art = logo.map(|l| l.render(mode)).unwrap_or_default();
+    let (art, width) = match picture {
+        Some(logo::Picture::Escape(img)) => return beside_picture(cfg, &img, text),
+        Some(logo::Picture::Blocks(lines, width)) => (lines, width),
+        None => (
+            logo.map(|l| l.render(mode)).unwrap_or_default(),
+            logo.map_or(0, Logo::width),
+        ),
+    };
     let mut out = String::new();
     let mut push = |line: &str| {
         out.push_str(line.trim_end_matches(' '));
@@ -694,7 +688,6 @@ fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -
         }
         return out;
     }
-    let width = logo.map_or(0, Logo::width);
     let gap = " ".repeat(cfg.logo.gap);
     let blank = " ".repeat(width);
     for i in 0..art.len().max(text.len()) {
@@ -703,6 +696,21 @@ fn layout(cfg: &Config, logo: Option<&Logo>, text: &[String], mode: ColorMode) -
             Some(t) => push(&format!("{left}{gap}{t}")),
             None => push(left),
         }
+    }
+    out
+}
+
+fn beside_picture(cfg: &Config, img: &logo::Image, text: &[String]) -> String {
+    let mut out = img.escape.clone();
+    if img.cursor_below {
+        out.push_str(&format!("\r\x1b[{}A", img.rows));
+    }
+    let gap = " ".repeat(cfg.logo.gap);
+    for i in 0..img.rows.max(text.len()) {
+        if let Some(t) = text.get(i) {
+            out.push_str(&format!("\x1b[{}C{gap}{t}", img.columns));
+        }
+        out.push('\n');
     }
     out
 }
