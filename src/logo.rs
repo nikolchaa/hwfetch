@@ -525,7 +525,7 @@ mod tests {
             let text = BUILTIN.iter().find(|(n, _)| *n == name).unwrap().1;
             let logo = Logo::parse(name, text).unwrap_or_else(|e| panic!("{e}"));
             assert!(!logo.colors.is_empty(), "{name}");
-            assert!(logo.width() <= 32, "{name} is {} wide", logo.width());
+            assert!(logo.width() <= 40, "{name} is {} wide", logo.width());
         }
     }
 

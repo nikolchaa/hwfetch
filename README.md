@@ -164,7 +164,7 @@ A picture can take the logo's place too:
 ```toml
 [logo]
 image = "~/Pictures/logo.png"
-width = 30
+width = 40
 ```
 
 kitty, Ghostty, WezTerm and Konsole draw it with the kitty protocol, iTerm2

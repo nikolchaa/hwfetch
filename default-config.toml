@@ -57,7 +57,7 @@ protocol = "auto"         # auto, kitty (kitty, Ghostty, WezTerm, Konsole), iter
                           # sixel (foot, Windows Terminal, mlterm and others that can),
                           # quarters (sharper text, most terminals) or blocks (any
                           # terminal); sixel, quarters and blocks need a PNG
-width = 30                # columns the picture takes
+width = 40                # columns the picture takes, as wide as the built-in logos
 
 [colors]
 title = "bold accent"

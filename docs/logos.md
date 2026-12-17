@@ -58,7 +58,9 @@ There are two kinds.
 The built-in logos are drawn this way. Each character of the grid is one pixel:
 `.` (or a space) is empty and `1`–`9` pick a colour from the `colors:` line.
 Two rows of pixels share a line of text, drawn with half blocks, so pixels come
-out square.
+out square. The built-in logos fit in 40×40 pixels, which is 40 columns by 20
+lines, about the size of other fetch tools' logos; draw yours at that size to
+match them.
 
 ```
 colors: #1793d1
@@ -97,12 +99,13 @@ Any PNG can stand in for the logo:
 ```toml
 [logo]
 image = "~/Pictures/logo.png"
-width = 30
+width = 40
 ```
 
-`width` is the number of columns the picture takes. The height follows the
-picture's shape, so a square picture 30 columns wide is about 15 lines tall,
-since a line is roughly twice as tall as a column is wide.
+`width` is the number of columns the picture takes, 40 by default to match the
+logos. The height follows the picture's shape, so a square picture 40 columns
+wide is about 20 lines tall, since a line is roughly twice as tall as a column
+is wide.
 
 How it's drawn depends on `protocol`:
 
@@ -131,9 +134,9 @@ The first three show the picture at full resolution. The last two draw it with
 characters, so it's only as detailed as its size in columns:
 
 - `blocks` uses half blocks, two pixels to a character, like the built-in logos.
-  Every pixel keeps its colour, and 30 columns is 30 pixels across.
-- `quarters` uses quarter blocks, four pixels to a character, so 30 columns is
-  60 pixels across: twice as sharp, with edges that step half as far. A
+  Every pixel keeps its colour, and 40 columns is 40 pixels across.
+- `quarters` uses quarter blocks, four pixels to a character, so 40 columns is
+  80 pixels across: twice as sharp, with edges that step half as far. A
   character can only hold two colours, so where three or four meet, the closest
   two are used.
 
