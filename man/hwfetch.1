@@ -13,6 +13,9 @@ config file.
 .PP
 Only the modules listed in the config are read, and anything that waits on a
 file, socket or second sample runs alongside the hardware scan.
+.PP
+The full reference for the config, every module and its placeholders, and
+logos and pictures is at https://github.com/nikolchaa/hwfetch/tree/main/docs.
 .SH OPTIONS
 .TP
 .BR \-c ", " \-\-config " " \fIpath\fR
@@ -70,12 +73,14 @@ The config. Keys that are left out keep their defaults. On Windows it is
 .TP
 .I ~/.config/hwfetch/logos/
 Logos of your own, one text file each: a \fBcolors:\fR line, an optional
-\fBmatch:\fR line of os-release IDs, and a grid where \fB.\fR is empty and
-\fB1\fR-\fB9\fR pick a colour.
+\fBmatch:\fR line of os-release IDs, and either a grid where \fB.\fR is
+empty and \fB1\fR-\fB9\fR pick a colour, or ASCII art where \fB$1\fR-\fB$9\fR
+switch colours.
 .TP
 .I ~/.cache/hwfetch/
-Cached shell versions and package counts, refreshed when their source
-changes.
+Cached shell versions, package counts and the last picture drawn, refreshed
+when their source changes. \fI~/Library/Caches/hwfetch/\fR on macOS and
+\fI%LOCALAPPDATA%\\hwfetch\\\fR on Windows.
 .SH ENVIRONMENT
 .TP
 .B NO_COLOR
@@ -83,6 +88,9 @@ Turns colour off.
 .TP
 .B XDG_CONFIG_HOME
 Where the config and logo folder are looked for.
+.TP
+.B XDG_CACHE_HOME
+Where the cache is kept.
 .SH EXAMPLES
 .TP
 .B hwfetch \-s os,cpu,gpu,memory \-\-logo none

@@ -13,7 +13,8 @@
   <a href="#-usage">Usage</a> ·
   <a href="#-modules">Modules</a> ·
   <a href="#-configuration">Configuration</a> ·
-  <a href="#-logos">Logos</a>
+  <a href="#-logos">Logos</a> ·
+  <a href="docs">Docs</a>
 </p>
 
 ## ⚡ Speed
@@ -40,10 +41,12 @@ Showing the same lines as fastfetch, without logos:
 | macOS | **13.2 ms** | 35.3 ms | 2.7× faster |
 | Windows | **11.5 ms** | 15.8 ms | 1.4× faster |
 
-hwfetch never runs another program to find something out. It reads `/proc`
-and `/sys`, the package databases and dconf on Linux, the I/O Registry on
-macOS, and the SMBIOS table, the registry and the kernel's graphics interface
-on Windows, all through [hwinfo-core](https://crates.io/crates/hwinfo-core),
+hwfetch doesn't run other programs to find things out. The one exception is
+asking your shell its version, once, and keeping the answer until the shell
+changes. It reads `/proc` and `/sys`, the package databases and dconf on
+Linux, the I/O Registry and preference files on macOS, and the SMBIOS table,
+the registry and the kernel's graphics interface on Windows, through
+[hwinfo-core](https://crates.io/crates/hwinfo-core),
 the engine behind
 [tauri-plugin-hwinfo](https://github.com/nikolchaa/tauri-plugin-hwinfo). Each
 part of the system is read on its own thread, and anything that would wait,
@@ -85,16 +88,15 @@ package databases and are kept until they change.
 |---|---|
 | System | `loadavg`, `processes`, `users`, `datetime`, `init`, `editor`, `dns`, `login_manager`, `bootmgr`, `tpm`, `version` |
 | Hardware | `bios`, `board`, `chassis`, `cpu_cache`, `brightness`, `sound`, `bluetooth`, `keyboard`, `mouse`, `gamepad`, `camera`, `btrfs`, and `{temp}` for `cpu` and `gpu` |
-| Desktop | `wallpaper`, `terminal_size`, `media` (MPRIS), `wifi` (NetworkManager) |
+| Desktop | `wallpaper`, `terminal_size`, `media`, `wifi` |
 | Sampled | `cpu_usage`, `disk_io`, `net_io` (wait for `interval` ms, 200 by default) |
 | Network | `public_ip`, `weather` (one HTTP request, up to `timeout` ms) |
 | Graphics | `vulkan`, `opengl`, `opencl` (load the graphics driver, 10-50 ms) |
 | Deeper | `physical_disk`, `physical_memory` (a fuller hardware scan), `terminal_theme` (asks the terminal for its colours) |
 
-A module that isn't listed costs nothing; the last four groups take real
-time when they are, which is why they're not on by default. A table of your
-own can also run a `command`, and each line it prints becomes a line of
-hwfetch's.
+A module that isn't listed costs nothing; the last four groups take real time
+when they are, which is why they're not on by default. Every module, its
+placeholders and the systems it works on are in [docs/modules.md](docs/modules.md).
 
 ## 🎨 Configuration
 
@@ -123,20 +125,19 @@ format = "{vendor} {cores}c/{threads}t[ @ {freq}]"
 `hwfetch --gen-config` writes the full default config with every option and
 placeholder listed, and `hwfetch --print-config` prints it.
 
-- **Modules** are shown in the order you list them. Anything that isn't listed
-  isn't scanned either, so a shorter list is also a faster run.
+- **Modules** are shown in the order you list them, and anything that isn't
+  listed isn't read either.
 - **Formats** use `{placeholders}`. Text in `[ ]` disappears when a placeholder
   inside it has no value, so `"{model}[ @ {freq}]"` drops the frequency on
   machines that don't report one.
-- **Colours** can be names (`red`, `bright-blue`), palette numbers (`0`-`255`),
-  hex (`#f067d8`) or `accent`, which follows the logo. Add `bold`, `dim`,
-  `italic` or `underline`.
-- **Usage colours:** `{percent}` and `{temp}` turn green, yellow or red as
-  they climb (battery and Wi-Fi signal the other way), and `{bar}` draws a
-  meter for memory, swap, disks, battery, CPU usage, brightness and Wi-Fi.
-  The `[usage]` table sets the colours, the levels and the bar's characters.
-- **Your own lines:** add a name to `modules` and give it a
-  `[module.<name>]` table with a `label` and `format`.
+- **Colours** can be names, palette numbers, hex or `accent`, which follows the
+  logo, with `bold`, `dim`, `italic` or `underline`.
+- **Usage colours:** `{percent}` and `{temp}` turn green, yellow or red as they
+  climb, and `{bar}` draws a meter.
+- **Your own lines** can be plain text or run a command.
+
+Every option is in [docs/configuration.md](docs/configuration.md), and the
+command line is in [docs/usage.md](docs/usage.md).
 
 ## 🖼️ Logos
 
@@ -155,29 +156,10 @@ hwfetch --logo none      # text only
 
 Each logo is a small text file in [`logos/`](logos): a `colors:` line, an
 optional `match:` line with os-release IDs, and a grid where `.` is empty and
-`1`-`9` pick a colour. The first colour is also the accent for the labels.
+`1`-`9` pick a colour. Your own go in `~/.config/hwfetch/logos/`, as pixel art
+like these or as ASCII art with `$1`-`$9` colour codes.
 
-```
-colors: #1793d1
-match: arch archarm archlinux
-
-.............11
-............1111
-```
-
-A logo can also be ASCII art: any text where `$1`-`$9` switch to a colour
-from the `colors:` line (or the terminal's own palette without one) and `$$`
-is a dollar sign.
-
-```
-colors: #f067d8 #4cc9f0
-
-$1  /\_/\
-$1 ( $2o.o$1 )
-$1  > ^ <
-```
-
-Or show a picture instead:
+A picture can take the logo's place too:
 
 ```toml
 [logo]
@@ -186,15 +168,12 @@ width = 30
 ```
 
 kitty, Ghostty, WezTerm and Konsole draw it with the kitty protocol, iTerm2
-with its own, and foot, Windows Terminal and mlterm with sixels. Any other
-terminal gets the PNG as half blocks, like the built-in logos.
+with its own, and foot, Windows Terminal, mlterm and other terminals that can
+draw sixels with sixels. Everywhere else it becomes half blocks, like the
+built-in logos.
 
-Logos you put in `~/.config/hwfetch/logos/` work like built-in ones: pick them
-by name, or give them a `match:` line and they're chosen automatically. In the
-config, `[logo]` sets the logo, replaces its colours and moves it above the
-text.
-
-Missing yours? PRs are welcome.
+All of it, from logo files to picture protocols, is in
+[docs/logos.md](docs/logos.md). Missing your distro? PRs are welcome.
 
 ## 🐚 Shell completions and man page
 
