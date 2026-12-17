@@ -43,13 +43,14 @@ modules = [
 
 [general]
 separator = ": "
-accent = "auto"           # "auto" follows the logo
+accent = "auto"           # "auto" follows the logo, "system" the desktop's accent colour
 size_unit = "binary"      # binary (GiB) or decimal (GB)
 precision = 2
 
 [logo]
 name = "auto"             # a built-in name, a name from ~/.config/hwfetch/logos/, a file path, or "none"
 colors = []               # replaces the logo's colours in order, e.g. ["#ff0000", "blue"]
+tint = ""                 # "system" or a colour recolours the logo around it
 position = "left"         # left or top
 gap = 3
 image = ""                # a picture to show instead of the logo

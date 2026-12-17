@@ -40,6 +40,25 @@ for it, unless `[general] accent` names a colour of its own.
 colors = ["#f067d8"]   # the first colour only
 ```
 
+`[logo] tint` recolours a whole logo around a new accent instead:
+
+```toml
+[logo]
+tint = "system"        # your desktop's accent colour, or any colour: "#ed5b00"
+```
+
+The logo's main colour (its first, or its most colourful when the first is
+grey) becomes the new accent, and every other colour turns with it: shades and
+edges keep their place between the accent and the colours beside it, while
+white, black and greys stay as they are. The labels follow, since the accent is
+the logo's first colour.
+
+`system` reads the accent colour GNOME or KDE is set to on Linux, the one from
+Personalization on Windows, and the one in System Settings on macOS. Without
+one, the logo keeps its colours. `[general] accent = "system"` gives the labels
+the desktop's colour without touching the logo, and `hwfetch --doctor` shows the
+colour it found.
+
 `position = "top"` puts the logo above the text, and `gap` sets the spaces
 between them when it's on the left.
 

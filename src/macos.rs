@@ -65,6 +65,23 @@ pub fn look() -> Look {
     }
 }
 
+/// The accent colour from System Settings; Multicolor draws in blue.
+pub fn accent() -> Option<crate::style::Color> {
+    let index =
+        prefs(".GlobalPreferences").and_then(|g| g.get("AppleAccentColor").and_then(Value::int));
+    let (r, g, b) = match index {
+        Some(-1) => (0x8e, 0x8e, 0x93),
+        Some(0) => (0xff, 0x3b, 0x30),
+        Some(1) => (0xff, 0x95, 0x00),
+        Some(2) => (0xff, 0xcc, 0x00),
+        Some(3) => (0x34, 0xc7, 0x59),
+        Some(5) => (0xaf, 0x52, 0xde),
+        Some(6) => (0xff, 0x2d, 0x55),
+        _ => (0x00, 0x7a, 0xff),
+    };
+    Some(crate::style::Color::Rgb(r, g, b))
+}
+
 /// The picture or built-in wallpaper chosen in System Settings (macOS 14 on).
 fn wallpaper() -> Option<String> {
     let store = home()?.join("Library/Application Support/com.apple.wallpaper/Store/Index.plist");

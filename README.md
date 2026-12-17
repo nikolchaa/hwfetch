@@ -159,6 +159,14 @@ optional `match:` line with os-release IDs, and a grid where `.` is empty and
 `1`-`9` pick a colour. Your own go in `~/.config/hwfetch/logos/`, as pixel art
 like these or as ASCII art with `$1`-`$9` colour codes.
 
+Any logo can take your desktop's accent colour, or any other, with its shading
+kept:
+
+```toml
+[logo]
+tint = "system"
+```
+
 A picture can take the logo's place too:
 
 ```toml

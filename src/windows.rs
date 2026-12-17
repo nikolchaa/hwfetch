@@ -152,6 +152,16 @@ pub fn look() -> Look {
     }
 }
 
+/// The accent colour from Personalization, stored as 0xAABBGGRR.
+pub fn accent() -> Option<crate::style::Color> {
+    let v = reg_u32(r"Software\Microsoft\Windows\DWM", "AccentColor")?;
+    Some(crate::style::Color::Rgb(
+        v as u8,
+        (v >> 8) as u8,
+        (v >> 16) as u8,
+    ))
+}
+
 /// The font of the Windows Terminal profile this runs in, or the console's.
 pub fn terminal_font() -> Option<(String, Option<String>)> {
     if std::env::var_os("WT_SESSION").is_none() {

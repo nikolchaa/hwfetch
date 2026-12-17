@@ -168,6 +168,10 @@ impl Logo {
             .unwrap_or(Color::Ansi(i))
     }
 
+    pub fn tint(&mut self, target: Color) {
+        self.colors = crate::tint::tint(&self.colors, target);
+    }
+
     pub fn accent(&self) -> Color {
         let first_used = match &self.art {
             Art::Text(rows) => rows.iter().flatten().map(|(c, _)| *c).find(|&c| c > 0),

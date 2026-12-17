@@ -18,6 +18,7 @@ mod plist;
 mod slow;
 mod style;
 mod system;
+mod tint;
 mod tty;
 mod usage;
 #[cfg(windows)]
@@ -241,9 +242,21 @@ fn fetch(
             })
             .collect::<Result<Vec<_>, _>>()?;
         logo.recolor(&colors);
+        let tint = match cfg.logo.tint.as_str() {
+            "" | "none" => None,
+            "system" => desktop::accent(),
+            spec => Some(
+                Color::parse(spec).ok_or_else(|| format!("logo.tint: `{spec}` is not a colour"))?,
+            ),
+        };
+        if let Some(target) = tint {
+            logo.tint(target);
+        }
     }
+    let from_logo = || logo.as_ref().map_or(logo::ACCENT, Logo::accent);
     let accent = match cfg.general.accent.as_str() {
-        "auto" => logo.as_ref().map_or(logo::ACCENT, Logo::accent),
+        "auto" => from_logo(),
+        "system" => desktop::accent().unwrap_or_else(from_logo),
         spec => {
             Color::parse(spec).ok_or_else(|| format!("general.accent: `{spec}` is not a colour"))?
         }
@@ -254,7 +267,14 @@ fn fetch(
     }
     if args.doctor {
         let config_path = args.config.clone().or_else(config::default_path);
-        return Ok(plan.doctor(cfg, &info, logo.as_ref(), mode, config_path.as_deref()));
+        return Ok(plan.doctor(
+            cfg,
+            &info,
+            logo.as_ref(),
+            mode,
+            accent,
+            config_path.as_deref(),
+        ));
     }
 
     let text = plan.lines(cfg, &info, accent, mode)?;
@@ -522,6 +542,7 @@ impl Plan {
         info: &info::Info,
         logo: Option<&Logo>,
         mode: ColorMode,
+        accent: Color,
         config: Option<&std::path::Path>,
     ) -> String {
         let units = modules::Units::new(cfg);
@@ -559,6 +580,17 @@ impl Plan {
                 ColorMode::Off => "off",
             },
         );
+        let system = desktop::accent();
+        let source = match cfg.general.accent.as_str() {
+            "auto" => "the logo".to_string(),
+            "system" if system.is_some() => "the desktop".to_string(),
+            "system" => "the logo; the desktop doesn't set one".to_string(),
+            _ => "the config".to_string(),
+        };
+        row("accent", &format!("{} (from {source})", accent.describe()));
+        if let Some(c) = system {
+            row("desktop", &format!("accent {}", c.describe()));
+        }
         out.push_str("\nmodules\n");
         let timing = |name: &str| {
             info.timings

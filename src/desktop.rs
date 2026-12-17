@@ -15,6 +15,54 @@ pub struct Look {
     pub toolkit: Option<&'static str>,
 }
 
+/// The desktop's accent colour: GNOME's or KDE's on Linux, and the system's
+/// on Windows and macOS.
+pub fn accent() -> Option<crate::style::Color> {
+    #[cfg(windows)]
+    return crate::windows::accent();
+    #[cfg(target_os = "macos")]
+    return crate::macos::accent();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        use crate::style::Color;
+        match current_desktop().as_str() {
+            "KDE" => {
+                let rc = ini(&config_dir()?.join("kdeglobals"));
+                let value = find(&rc, "General", "AccentColor")
+                    .or_else(|| find(&rc, "Colors:Selection", "BackgroundNormal"))?;
+                let rgb: Vec<u8> = value
+                    .split(',')
+                    .filter_map(|v| v.trim().parse().ok())
+                    .collect();
+                (rgb.len() >= 3).then(|| Color::Rgb(rgb[0], rgb[1], rgb[2]))
+            }
+            "GNOME" | "Unity" | "ubuntu" => {
+                let name =
+                    Settings::load().string((GNOME_IFACE.0, GNOME_IFACE.1, "accent-color"))?;
+                gnome_accent(&name)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// GNOME stores its accent by name; these are the colours it draws them in.
+fn gnome_accent(name: &str) -> Option<crate::style::Color> {
+    let (r, g, b) = match name {
+        "blue" => (0x35, 0x84, 0xe4),
+        "teal" => (0x21, 0x90, 0xa4),
+        "green" => (0x3a, 0x94, 0x4a),
+        "yellow" => (0xc8, 0x88, 0x00),
+        "orange" => (0xed, 0x5b, 0x00),
+        "red" => (0xe6, 0x2d, 0x42),
+        "pink" => (0xd5, 0x61, 0x99),
+        "purple" => (0x91, 0x41, 0xac),
+        "slate" => (0x6f, 0x83, 0x96),
+        _ => return None,
+    };
+    Some(crate::style::Color::Rgb(r, g, b))
+}
+
 pub fn current_desktop() -> String {
     std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()

@@ -61,6 +61,14 @@ impl Color {
         };
     }
 
+    /// `#rrggbb`, or the palette number.
+    pub fn describe(self) -> String {
+        match self {
+            Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
+            Color::Ansi(n) => format!("palette colour {n}"),
+        }
+    }
+
     pub fn fg(self, mode: ColorMode, out: &mut String) {
         self.sgr(mode, false, out);
     }

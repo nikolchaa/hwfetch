@@ -48,7 +48,7 @@ faster.
 | Key | Default | |
 |---|---|---|
 | `separator` | `": "` | Between a label and its value. |
-| `accent` | `"auto"` | The colour `accent` stands for in styles. `auto` takes the logo's first colour. |
+| `accent` | `"auto"` | The colour `accent` stands for in styles. `auto` takes the logo's first colour, `system` your desktop's accent colour. |
 | `size_unit` | `"binary"` | `binary` for GiB, MiB…, `decimal` for GB, MB… |
 | `precision` | `2` | Decimal places in sizes. |
 
@@ -58,6 +58,7 @@ faster.
 |---|---|---|
 | `name` | `"auto"` | `auto`, a built-in name, the name of a file in your logo folder, a path, or `none`. |
 | `colors` | `[]` | Replaces the logo's colours in order: `["#ff0000", "blue"]`. |
+| `tint` | `""` | Recolours the logo around a new accent: `system` for your desktop's, or a colour. |
 | `position` | `"left"` | `left` or `top`. |
 | `gap` | `3` | Spaces between the logo and the text. |
 | `image` | `""` | A picture to show instead of the logo. |

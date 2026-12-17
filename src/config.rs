@@ -43,6 +43,7 @@ pub struct Logo {
     pub image: String,
     pub protocol: String,
     pub width: usize,
+    pub tint: String,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
