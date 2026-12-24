@@ -11,6 +11,7 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GET_DEVICE_INTERFACE_LIST_ALL_DEVICES as EVER_SEEN,
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT as IN_USE, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
 };
+use windows_sys::Win32::Devices::Display::{DISPLAYPOLICY_DC, DISPLAY_BRIGHTNESS};
 use windows_sys::Win32::Devices::Properties::{
     DEVPKEY_Device_ContainerId, DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName,
     DEVPKEY_Device_HardwareIds, DEVPKEY_Device_InstanceId,
@@ -150,29 +151,34 @@ fn ask<T: Copy + Default>(path: &str, question: u32) -> Option<T> {
             null_mut(),
         )
     };
-    (answered != 0).then_some(answer)
+    // Some drivers say yes without filling it in.
+    (answered != 0 && len as usize == size_of::<T>()).then_some(answer)
 }
 
-/// Each built-in screen. Only those answer.
+/// Each built-in screen. Others don't answer, or leave the answer blank.
 pub fn brightness() -> Vec<Vars> {
     use windows_sys::Win32::Devices::Display::{
-        DISPLAYPOLICY_DC, DISPLAY_BRIGHTNESS, GUID_DEVINTERFACE_MONITOR,
-        IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+        GUID_DEVINTERFACE_MONITOR, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
     };
     paths(&GUID_DEVINTERFACE_MONITOR, IN_USE)
         .iter()
-        .filter_map(|path| ask(path, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS))
-        .map(|level: DISPLAY_BRIGHTNESS| {
-            let percent = match u32::from(level.ucDisplayPolicy) {
-                DISPLAYPOLICY_DC => level.ucDCBrightness,
-                _ => level.ucACBrightness,
-            };
+        .filter_map(|path| percent(&ask(path, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS)?))
+        .map(|percent| {
             vec![
                 ("name", "Built-in".into()),
                 ("percent", percent.to_string()),
             ]
         })
         .collect()
+}
+
+/// The level in use: there is one for mains power and one for the battery.
+fn percent(level: &DISPLAY_BRIGHTNESS) -> Option<u8> {
+    match u32::from(level.ucDisplayPolicy) {
+        0 => None,
+        DISPLAYPOLICY_DC => Some(level.ucDCBrightness),
+        _ => Some(level.ucACBrightness),
+    }
 }
 
 /// Bytes every drive has read and written since Windows started it.
@@ -359,6 +365,21 @@ fn lines(names: impl Iterator<Item = String>) -> Vec<Vars> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_brightness_is_none() {
+        let level = |policy, mains, battery| {
+            percent(&DISPLAY_BRIGHTNESS {
+                ucDisplayPolicy: policy,
+                ucACBrightness: mains,
+                ucDCBrightness: battery,
+            })
+        };
+        assert_eq!(level(1, 80, 40), Some(80));
+        assert_eq!(level(2, 80, 40), Some(40));
+        assert_eq!(level(2, 80, 0), Some(0));
+        assert_eq!(level(0, 0, 0), None);
+    }
 
     #[test]
     fn input_devices_are_what_they_were_bought_as() {
