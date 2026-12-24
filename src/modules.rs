@@ -206,12 +206,18 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                     Some((_, flavour)) => os.name.replacen("Ubuntu", flavour, 1),
                     None => os.name.clone(),
                 };
+                // Windows 11 still reports version 10.0; its product name knows.
+                let (version, edition) = match os.long_version.as_deref().and_then(windows_release)
+                {
+                    Some((version, edition)) => (version, Some(edition)),
+                    None => (os.version.as_str(), os.edition.as_deref()),
+                };
                 let mut v = vec![
                     ("name", name),
-                    ("version", os.version.clone()),
+                    ("version", version.to_string()),
                     ("arch", os.architecture.clone()),
                 ];
-                opt(&mut v, "edition", os.edition.as_ref());
+                opt(&mut v, "edition", edition.filter(|e| !e.is_empty()));
                 opt(&mut v, "codename", os.codename.as_ref());
                 opt(&mut v, "build", os.build.as_ref());
                 opt(&mut v, "id", os.distribution_id.as_ref());
@@ -554,6 +560,15 @@ fn uses(module: &Module, name: &str) -> bool {
         .any(|f| f.as_deref().is_some_and(|f| f.contains(&needle)))
 }
 
+/// The release and edition in a Windows product name: "11" and "Pro" for
+/// "Windows 11 Pro", "Server 2022" and "Datacenter" for that server.
+fn windows_release(product: &str) -> Option<(&str, &str)> {
+    let rest = product.strip_prefix("Windows ")?;
+    let number = rest.find(|c: char| c.is_ascii_digit())?;
+    let end = rest[number..].find(' ').map_or(rest.len(), |i| number + i);
+    Some((&rest[..end], rest[end..].trim_start()))
+}
+
 /// The GPUs of the listed kinds, in the order the kinds are listed. With none
 /// listed, every real GPU as the system orders them. Windows always adds its
 /// software renderer to those, so it only counts when there's nothing else.
@@ -610,6 +625,26 @@ fn uptime(secs: u64) -> String {
 mod tests {
     use super::*;
     use hwinfo_core::GpuApiSupport;
+
+    #[test]
+    fn windows_releases() {
+        let cases = [
+            ("Windows 11 Pro", Some(("11", "Pro"))),
+            (
+                "Windows 10 Enterprise LTSC 2021",
+                Some(("10", "Enterprise LTSC 2021")),
+            ),
+            (
+                "Windows Server 2022 Datacenter",
+                Some(("Server 2022", "Datacenter")),
+            ),
+            ("Windows 11", Some(("11", ""))),
+            ("Ubuntu 24.04 LTS", None),
+        ];
+        for (product, release) in cases {
+            assert_eq!(windows_release(product), release, "{product}");
+        }
+    }
 
     const NVIDIA: (&str, GpuKind) = ("RTX 4060", GpuKind::Discrete);
     const INTEL: (&str, GpuKind) = ("UHD Graphics", GpuKind::Integrated);
