@@ -153,7 +153,8 @@ format = "{model} ({threads})[ @ {freq}]"
 [module.gpu]
 label = "GPU"
 format = '{model}[ \[{kind}\]]'
-software = false          # true also lists software renderers beside a real GPU
+kinds = []                # e.g. ["discrete", "integrated"] for just those, in that order; also
+                          # virtual, software and unknown. Empty shows every real GPU
 # also: {vendor} {vram} {driver} {temp}
 
 [module.memory]

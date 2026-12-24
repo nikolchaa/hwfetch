@@ -607,6 +607,9 @@ impl Plan {
             if lines.is_empty() {
                 let why = match step.module.command {
                     Some(_) => "the command printed nothing, failed or ran past its timeout",
+                    None if name == "gpu" && !info.gpu.is_empty() => {
+                        "none of the GPUs found is of a kind [module.gpu] lists"
+                    }
                     None => empty_reason(name),
                 };
                 out.push_str(&format!("  empty   {name:<16}{why}{t}\n"));

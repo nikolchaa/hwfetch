@@ -98,8 +98,8 @@ pub struct Module {
     pub key_color: Option<String>,
     pub value_color: Option<String>,
     pub mounts: Option<Vec<String>>,
-    /// Whether software GPUs get a line beside a real one.
-    pub software: Option<bool>,
+    /// The GPUs to show, in this order; empty for every real one.
+    pub kinds: Option<Vec<GpuType>>,
     pub char: Option<String>,
     pub symbol: Option<String>,
     /// Sampling window for the rate modules, in milliseconds.
@@ -109,6 +109,18 @@ pub struct Module {
     pub url: Option<String>,
     pub location: Option<String>,
     pub command: Option<String>,
+}
+
+/// What `kinds` can list.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum GpuType {
+    Discrete,
+    Integrated,
+    Virtual,
+    Software,
+    /// The system can't tell, like for an NVIDIA card on nouveau.
+    Unknown,
 }
 
 #[cfg(test)]

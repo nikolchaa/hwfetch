@@ -1,6 +1,6 @@
-use hwinfo_core::{BatteryState, DiskKind, GpuKind, Section};
+use hwinfo_core::{BatteryState, DiskKind, Gpu, GpuKind, Section};
 
-use crate::config::{Config, Module, SizeUnit};
+use crate::config::{Config, GpuType, Module, SizeUnit};
 use crate::info::Info;
 
 pub type Vars = Vec<(&'static str, String)>;
@@ -352,13 +352,7 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
             }
         }
         "gpu" => {
-            // Windows always lists its software renderer beside the real GPUs.
-            let hide_software = !module.software.unwrap_or(false)
-                && info.gpu.iter().any(|g| g.kind != GpuKind::Cpu);
-            for gpu in &info.gpu {
-                if hide_software && gpu.kind == GpuKind::Cpu {
-                    continue;
-                }
+            for gpu in gpus(&info.gpu, module.kinds.as_deref().unwrap_or(&[])) {
                 let kind = match gpu.kind {
                     GpuKind::Discrete => "Discrete",
                     GpuKind::Integrated => "Integrated",
@@ -560,6 +554,33 @@ fn uses(module: &Module, name: &str) -> bool {
         .any(|f| f.as_deref().is_some_and(|f| f.contains(&needle)))
 }
 
+/// The GPUs of the listed kinds, in the order the kinds are listed. With none
+/// listed, every real GPU as the system orders them. Windows always adds its
+/// software renderer to those, so it only counts when there's nothing else.
+fn gpus<'a>(all: &'a [Gpu], kinds: &[GpuType]) -> Vec<&'a Gpu> {
+    if kinds.is_empty() {
+        let any_real = all.iter().any(|g| g.kind != GpuKind::Cpu);
+        return all
+            .iter()
+            .filter(|g| !any_real || g.kind != GpuKind::Cpu)
+            .collect();
+    }
+    let place = |g: &Gpu| kinds.iter().position(|&k| k == gpu_type(g.kind));
+    let mut shown: Vec<&Gpu> = all.iter().filter(|g| place(g).is_some()).collect();
+    shown.sort_by_key(|g| place(g));
+    shown
+}
+
+fn gpu_type(kind: GpuKind) -> GpuType {
+    match kind {
+        GpuKind::Discrete => GpuType::Discrete,
+        GpuKind::Integrated => GpuType::Integrated,
+        GpuKind::Virtual => GpuType::Virtual,
+        GpuKind::Cpu => GpuType::Software,
+        _ => GpuType::Unknown,
+    }
+}
+
 fn vendor(raw: &str) -> &str {
     match raw {
         "AuthenticAMD" | "AMDisbetter!" => "AMD",
@@ -588,7 +609,7 @@ fn uptime(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hwinfo_core::{Gpu, GpuApiSupport};
+    use hwinfo_core::GpuApiSupport;
 
     const NVIDIA: (&str, GpuKind) = ("RTX 4060", GpuKind::Discrete);
     const INTEL: (&str, GpuKind) = ("UHD Graphics", GpuKind::Integrated);
@@ -633,18 +654,31 @@ mod tests {
     }
 
     #[test]
-    fn software_gpus_show_when_the_config_asks() {
-        let models = |config| gpu_lines("model", &[NVIDIA, SOFTWARE], config);
+    fn kinds_pick_the_gpus_and_their_order() {
+        let arc = ("Arc A770", GpuKind::Discrete);
+        let all = [INTEL, NVIDIA, arc, NOUVEAU, SOFTWARE];
+        let models = |config| gpu_lines("model", &all, config);
 
-        assert_eq!(models("software = true"), [NVIDIA.0, SOFTWARE.0]);
-        assert_eq!(models("software = false"), [NVIDIA.0]);
+        assert_eq!(models("kinds = []"), [INTEL.0, NVIDIA.0, arc.0, NOUVEAU.0]);
+        assert_eq!(
+            models(r#"kinds = ["discrete", "integrated"]"#),
+            [NVIDIA.0, arc.0, INTEL.0]
+        );
+        assert_eq!(models(r#"kinds = ["integrated"]"#), [INTEL.0]);
+        assert_eq!(
+            models(r#"kinds = ["software", "unknown", "software"]"#),
+            [SOFTWARE.0, NOUVEAU.0]
+        );
+        assert!(models(r#"kinds = ["virtual"]"#).is_empty());
+        assert!(toml::from_str::<Module>(r#"kinds = ["dedicated"]"#).is_err());
     }
 
     #[test]
     fn every_gpu_kind_but_unknown_has_a_name() {
         let all = [NVIDIA, INTEL, VIRTIO, SOFTWARE, NOUVEAU];
+        let kinds = r#"kinds = ["discrete", "integrated", "virtual", "software", "unknown"]"#;
         assert_eq!(
-            gpu_lines("kind", &all, "software = true"),
+            gpu_lines("kind", &all, kinds),
             ["Discrete", "Integrated", "Virtual", "Software", ""]
         );
     }
