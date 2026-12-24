@@ -352,7 +352,12 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
             }
         }
         "gpu" => {
+            // Windows always lists its software renderer beside the real GPUs.
+            let any_real = info.gpu.iter().any(|g| g.kind != GpuKind::Cpu);
             for gpu in &info.gpu {
+                if any_real && gpu.kind == GpuKind::Cpu {
+                    continue;
+                }
                 let kind = match gpu.kind {
                     GpuKind::Discrete => "Discrete",
                     GpuKind::Integrated => "Integrated",
@@ -581,6 +586,48 @@ fn uptime(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hwinfo_core::{Gpu, GpuApiSupport};
+
+    /// The models that get a line when the scan lists `adapters`.
+    fn gpu_lines(adapters: &[(&str, GpuKind)]) -> Vec<String> {
+        let gpu = |&(model, kind): &(&str, GpuKind)| -> Gpu {
+            serde_json::from_value(serde_json::json!({
+                "manufacturer": "",
+                "model": model,
+                "kind": kind,
+                "api": GpuApiSupport::default(),
+            }))
+            .unwrap()
+        };
+        let info = Info {
+            gpu: adapters.iter().map(gpu).collect(),
+            ..Info::default()
+        };
+        let cfg = crate::config::defaults();
+        collect("gpu", &info, &cfg.module["gpu"], &Units::new(&cfg))
+            .iter()
+            .filter_map(|vars| vars.iter().find(|(k, _)| *k == "model"))
+            .map(|(_, model)| model.clone())
+            .collect()
+    }
+
+    #[test]
+    fn software_gpus_show_only_without_a_real_one() {
+        let software = ("Microsoft Basic Render Driver", GpuKind::Cpu);
+        let nvidia = ("RTX 4060", GpuKind::Discrete);
+        let intel = ("UHD Graphics", GpuKind::Integrated);
+        let virtio = ("Virtio GPU", GpuKind::Virtual);
+        let unknown = ("Radeon", GpuKind::Unknown);
+
+        assert_eq!(
+            gpu_lines(&[nvidia, intel, software]),
+            ["RTX 4060", "UHD Graphics"]
+        );
+        assert_eq!(gpu_lines(&[software, virtio]), ["Virtio GPU"]);
+        assert_eq!(gpu_lines(&[software, unknown]), ["Radeon"]);
+        assert_eq!(gpu_lines(&[software]), ["Microsoft Basic Render Driver"]);
+        assert!(gpu_lines(&[]).is_empty());
+    }
 
     #[test]
     fn uptime_words() {

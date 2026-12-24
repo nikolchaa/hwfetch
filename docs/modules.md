@@ -51,6 +51,8 @@ Some notes on these:
 - **Terminal font** knows kitty, Alacritty, foot, Konsole, Ptyxis and GNOME
   Terminal on Linux; iTerm2, Terminal.app, kitty and Alacritty on macOS; and
   Windows Terminal and the console on Windows.
+- **`gpu`** leaves out software renderers, like Windows' Microsoft Basic Render
+  Driver, unless there is no real GPU.
 - **`{temp}`** for `cpu` and `gpu` is read from Linux's sensors, and only when
   the format or label asks for it.
 - **`{watts}`** is shown on Linux and macOS.
