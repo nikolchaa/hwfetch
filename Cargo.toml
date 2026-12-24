@@ -87,7 +87,7 @@ pkg-fmt = "zip"
 [package.metadata.deb]
 maintainer = "Nikola Ranđelović <contact@nikolchaa.com>"
 section = "utils"
-depends = "libc6 (>= 2.28)"
+depends = "libc6 (>= 2.34)"
 extended-description = "Shows your system, hardware and desktop next to a logo, in a few milliseconds."
 assets = [
   ["target/release/hwfetch", "usr/bin/", "755"],

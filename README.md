@@ -69,8 +69,9 @@ cargo install hwfetch     # builds it yourself
 ```
 
 On Linux the `gnu` builds are the fastest and run on any distro with glibc
-2.28 or newer (2018 onwards); the `musl` builds run anywhere, Alpine included,
-a little slower.
+2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9 and later). The `musl` builds
+run anywhere, Alpine included, but are a little slower and can't show Vulkan,
+OpenGL or OpenCL.
 
 ## 🚀 Usage
 
