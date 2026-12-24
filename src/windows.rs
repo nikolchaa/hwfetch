@@ -275,6 +275,7 @@ pub fn module(name: &str) -> Option<Vec<Vars>> {
         "datetime" => datetime(),
         "terminal_size" => terminal_size(),
         "bluetooth" => crate::devices::bluetooth(),
+        "brightness" => crate::devices::brightness(),
         _ => return None,
     })
 }

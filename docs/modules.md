@@ -84,7 +84,7 @@ None of these take noticeable time.
 | `board` | The motherboard | `{vendor}` `{product}` `{version}` | L M W |
 | `chassis` | The case type | `{kind}` `{vendor}` `{version}` | L M W |
 | `cpu_cache` | Cache sizes | `{l1d}` `{l1i}` `{l2}` `{l3}` | L M W |
-| `brightness` | The built-in screen's brightness | `{percent}` `{name}` `{bar}` | L M |
+| `brightness` | The built-in screen's brightness | `{percent}` `{name}` `{bar}` | L M W |
 | `sound` | Sound cards (L), or the default output (M, W) | `{name}` `{active}` (L: a card that's playing) | L M W |
 | `bluetooth` | Each Bluetooth adapter | `{state}` `{name}` | L M W |
 | `keyboard` | Each keyboard | `{name}` | L |

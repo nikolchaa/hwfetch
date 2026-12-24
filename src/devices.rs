@@ -1,6 +1,6 @@
 //! Devices as Windows knows them, from its Plug and Play manager.
 
-use std::mem::size_of_val;
+use std::mem::{size_of, size_of_val};
 use std::ptr::{null, null_mut};
 
 use windows_sys::core::GUID;
@@ -14,6 +14,7 @@ use windows_sys::Win32::Devices::Properties::{
     DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName, DEVPKEY_Device_InstanceId,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, DEVPROPKEY};
+use windows_sys::Win32::System::IO::DeviceIoControl;
 
 use crate::modules::Vars;
 use crate::windows::wide;
@@ -95,7 +96,7 @@ pub fn bluetooth() -> Vec<Vars> {
         return Vec::new();
     }
     let params = BLUETOOTH_FIND_RADIO_PARAMS {
-        dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
+        dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32,
     };
     let mut radio = null_mut();
     let search = unsafe { BluetoothFindFirstRadio(&params, &mut radio) };
@@ -115,6 +116,49 @@ pub fn bluetooth() -> Vec<Vars> {
             let mut v = vec![("state", if on { "On" } else { "Off" }.to_string())];
             v.extend(name(device).map(|n| ("name", n)));
             v
+        })
+        .collect()
+}
+
+/// A device's answer to a question that needs no rights to ask.
+fn ask<T: Copy + Default>(path: &str, question: u32) -> Option<T> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    let device = std::fs::OpenOptions::new().access_mode(0).open(path).ok()?;
+    let mut answer = T::default();
+    let mut len = 0u32;
+    let answered = unsafe {
+        DeviceIoControl(
+            device.as_raw_handle(),
+            question,
+            null(),
+            0,
+            (&raw mut answer).cast(),
+            size_of::<T>() as u32,
+            &mut len,
+            null_mut(),
+        )
+    };
+    (answered != 0).then_some(answer)
+}
+
+/// Each built-in screen. Only those answer.
+pub fn brightness() -> Vec<Vars> {
+    use windows_sys::Win32::Devices::Display::{
+        DISPLAYPOLICY_DC, DISPLAY_BRIGHTNESS, GUID_DEVINTERFACE_MONITOR,
+        IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+    };
+    paths(&GUID_DEVINTERFACE_MONITOR, IN_USE)
+        .iter()
+        .filter_map(|path| ask(path, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS))
+        .map(|level: DISPLAY_BRIGHTNESS| {
+            let percent = match u32::from(level.ucDisplayPolicy) {
+                DISPLAYPOLICY_DC => level.ucDCBrightness,
+                _ => level.ucACBrightness,
+            };
+            vec![
+                ("name", "Built-in".into()),
+                ("percent", percent.to_string()),
+            ]
         })
         .collect()
 }
