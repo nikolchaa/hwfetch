@@ -59,9 +59,18 @@ run rather than across runs.
 
 ## 📦 Install
 
+Ready-made builds for Linux, macOS and Windows, on x86_64 and ARM, are on the
+[releases page](https://github.com/nikolchaa/hwfetch/releases/latest), along
+with `.deb` and `.rpm` packages. Or with Cargo:
+
 ```sh
-cargo install --git https://github.com/nikolchaa/hwfetch
+cargo binstall hwfetch    # downloads the release build
+cargo install hwfetch     # builds it yourself
 ```
+
+On Linux the `gnu` builds are the fastest and run on any distro with glibc
+2.28 or newer (2018 onwards); the `musl` builds run anywhere, Alpine included,
+a little slower.
 
 ## 🚀 Usage
 
