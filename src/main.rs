@@ -2,6 +2,8 @@ mod config;
 #[cfg(unix)]
 mod dbus;
 mod desktop;
+#[cfg(windows)]
+mod devices;
 mod env;
 mod extra;
 mod format;

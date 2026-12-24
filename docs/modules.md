@@ -86,7 +86,7 @@ None of these take noticeable time.
 | `cpu_cache` | Cache sizes | `{l1d}` `{l1i}` `{l2}` `{l3}` | L M W |
 | `brightness` | The built-in screen's brightness | `{percent}` `{name}` `{bar}` | L M |
 | `sound` | Sound cards (L), or the default output (M, W) | `{name}` `{active}` (L: a card that's playing) | L M W |
-| `bluetooth` | Each Bluetooth adapter | `{state}` `{name}` | L M |
+| `bluetooth` | Each Bluetooth adapter | `{state}` `{name}` | L M W |
 | `keyboard` | Each keyboard | `{name}` | L |
 | `mouse` | Each mouse or touchpad | `{name}` | L |
 | `gamepad` | Each game controller | `{name}` | L |

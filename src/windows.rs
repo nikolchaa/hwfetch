@@ -26,7 +26,7 @@ extern "system" {
     ) -> u32;
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
@@ -274,6 +274,7 @@ pub fn module(name: &str) -> Option<Vec<Vars>> {
         "sound" => sound(),
         "datetime" => datetime(),
         "terminal_size" => terminal_size(),
+        "bluetooth" => crate::devices::bluetooth(),
         _ => return None,
     })
 }
