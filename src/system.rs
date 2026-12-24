@@ -157,14 +157,19 @@ enum Input {
     Gamepad,
 }
 
+fn inputs(kind: Input) -> Vec<Vars> {
+    let devices = read("/proc/bus/input/devices").unwrap_or_default();
+    input_names(&devices, kind)
+        .into_iter()
+        .map(|n| vec![("name", n)])
+        .collect()
+}
+
 /// Input devices from the kernel's list, one per physical device: its
 /// interfaces share a `Phys` path, and the first one says what it is, so a
 /// mouse's macro keys don't make it a keyboard. A keyboard interface has the
 /// `kbd` handler and key repeat, which power buttons and media keys lack.
-fn inputs(kind: Input) -> Vec<Vars> {
-    let Some(text) = read("/proc/bus/input/devices") else {
-        return Vec::new();
-    };
+fn input_names(text: &str, kind: Input) -> Vec<String> {
     // (device, interface number, name, what the interface is)
     let mut found: Vec<(String, u32, String, Option<Input>)> = Vec::new();
     for block in text.split("\n\n") {
@@ -189,10 +194,11 @@ fn inputs(kind: Input) -> Vec<Vars> {
         };
         let handlers: Vec<&str> = field("H: Handlers=").split_whitespace().collect();
         let ev = u64::from_str_radix(field("B: EV=").trim(), 16).unwrap_or(0);
-        let role = if handlers.iter().any(|h| h.starts_with("js")) {
-            Some(Input::Gamepad)
-        } else if handlers.iter().any(|h| h.starts_with("mouse")) {
+        // Linux can take a virtual machine's mouse for a joystick as well.
+        let role = if handlers.iter().any(|h| h.starts_with("mouse")) {
             Some(Input::Mouse)
+        } else if handlers.iter().any(|h| h.starts_with("js")) {
+            Some(Input::Gamepad)
         } else if handlers.contains(&"kbd") && ev & (1 << 20) != 0 {
             Some(Input::Keyboard)
         } else {
@@ -219,7 +225,7 @@ fn inputs(kind: Input) -> Vec<Vars> {
             names.push(name);
         }
     }
-    names.into_iter().map(|n| vec![("name", n)]).collect()
+    names
 }
 
 /// The kernel joins the maker and product strings, which often repeats the
@@ -303,6 +309,55 @@ mod tests {
             .chain(Some(0))
             .flat_map(u16::to_le_bytes)
             .collect()
+    }
+
+    #[test]
+    fn input_devices_are_told_apart() {
+        let devices = [
+            (
+                "AT Translated Set 2 keyboard",
+                "isa0060/serio0/input0",
+                "sysrq kbd event0 leds",
+                "120013",
+            ),
+            ("Power Button", "LNXPWRBN/button/input0", "kbd event1", "3"),
+            (
+                "Microsoft Vmbus HID-compliant Mouse",
+                "",
+                "mouse0 event2 js0",
+                "1f",
+            ),
+            ("Rival 3", "usb-1/input0", "mouse1 event3", "17"),
+            ("Rival 3", "usb-1/input1", "sysrq kbd event4 leds", "120013"),
+            (
+                "Wireless Controller",
+                "usb-2/input3",
+                "event5 js1",
+                "20000b",
+            ),
+            (
+                "Wireless Controller Touchpad",
+                "usb-2/input3",
+                "mouse2 event6",
+                "b",
+            ),
+        ];
+        let list = devices
+            .map(|(name, phys, handlers, events)| {
+                format!(
+                    "N: Name=\"{name}\"\nP: Phys={phys}\nH: Handlers={handlers}\nB: EV={events}"
+                )
+            })
+            .join("\n\n");
+        assert_eq!(
+            input_names(&list, Input::Keyboard),
+            ["AT Translated Set 2 keyboard"]
+        );
+        assert_eq!(
+            input_names(&list, Input::Mouse),
+            ["Microsoft Vmbus HID-compliant Mouse", "Rival 3"]
+        );
+        assert_eq!(input_names(&list, Input::Gamepad), ["Wireless Controller"]);
     }
 
     #[test]
