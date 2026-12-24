@@ -429,7 +429,7 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                     ("width", r.width.to_string()),
                     ("height", r.height.to_string()),
                 ];
-                opt(&mut v, "name", d.model.as_ref().or(d.name.as_ref()));
+                opt(&mut v, "name", d.model.as_ref());
                 opt(&mut v, "vendor", d.manufacturer.as_ref());
                 opt(
                     &mut v,
@@ -464,6 +464,19 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                 );
                 if d.scale_factor > 0.0 && d.scale_factor != 1.0 {
                     v.push(("scale", format!("{}x", d.scale_factor)));
+                }
+                opt(&mut v, "year", d.manufacture_year);
+                opt(&mut v, "connection", d.name.as_deref().and_then(connection));
+                // What the desktop knows fills the gaps, then the output's name.
+                let screen = info
+                    .screens
+                    .iter()
+                    .find(|(name, _)| Some(name) == d.name.as_ref());
+                let more = screen.into_iter().flat_map(|(_, vars)| vars.clone());
+                for (key, value) in more.chain(d.name.clone().map(|n| ("name", n))) {
+                    if v.iter().all(|(k, _)| *k != key) {
+                        v.push((key, value));
+                    }
                 }
                 out.push(v);
             }
@@ -558,6 +571,21 @@ fn uses(module: &Module, name: &str) -> bool {
     [&module.format, &module.label]
         .iter()
         .any(|f| f.as_deref().is_some_and(|f| f.contains(&needle)))
+}
+
+/// How a screen is plugged in, from its Linux connector: "HDMI" for "HDMI-A-1".
+fn connection(connector: &str) -> Option<&'static str> {
+    Some(match connector.split_once('-')?.0 {
+        "HDMI" => "HDMI",
+        "DP" => "DisplayPort",
+        "DVI" => "DVI",
+        "VGA" => "VGA",
+        "eDP" => "eDP",
+        "LVDS" => "LVDS",
+        "DSI" => "DSI",
+        "Virtual" => "Virtual",
+        _ => return None,
+    })
 }
 
 /// The release and edition in a Windows product name: "11" and "Pro" for
@@ -716,6 +744,56 @@ mod tests {
             gpu_lines("kind", &all, kinds),
             ["Discrete", "Integrated", "Virtual", "Software", ""]
         );
+    }
+
+    #[test]
+    fn displays_take_what_the_scan_lacks_from_the_desktop() {
+        let display = |name: &str, model: Option<&str>| -> hwinfo_core::Display {
+            serde_json::from_value(serde_json::json!({
+                "name": name,
+                "model": model,
+                "resolution": { "width": 1920, "height": 1200 },
+                "scaleFactor": 1.0,
+                "positionX": 0,
+                "positionY": 0,
+                "isPrimary": true,
+                "manufactureYear": 2022,
+            }))
+            .unwrap()
+        };
+        let screen = |output: &str| {
+            let vars = vec![("name", "NE160WUM-NX6".into()), ("scale", "1.25x".into())];
+            (output.to_string(), vars)
+        };
+        let info = Info {
+            displays: vec![
+                display("DISPLAY1", None),
+                display("DISPLAY2", Some("M34WQ")),
+                display("HDMI-A-1", None),
+            ],
+            screens: vec![screen("DISPLAY2"), screen("DISPLAY1")],
+            ..Info::default()
+        };
+        let units = Units::new(&crate::config::defaults());
+        let lines = collect("display", &info, &Module::default(), &units);
+        let values = |key: &str| -> Vec<Option<&str>> {
+            lines
+                .iter()
+                .map(|vars| {
+                    let mut found = vars.iter().filter(|(k, _)| *k == key);
+                    let value = found.next().map(|(_, v)| v.as_str());
+                    assert!(found.next().is_none(), "{key} is there twice");
+                    value
+                })
+                .collect()
+        };
+        assert_eq!(
+            values("name"),
+            [Some("NE160WUM-NX6"), Some("M34WQ"), Some("HDMI-A-1")]
+        );
+        assert_eq!(values("scale"), [Some("1.25x"), Some("1.25x"), None]);
+        assert_eq!(values("connection"), [None, None, Some("HDMI")]);
+        assert_eq!(values("year"), [Some("2022"); 3]);
     }
 
     #[test]

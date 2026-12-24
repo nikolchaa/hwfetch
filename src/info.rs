@@ -19,6 +19,8 @@ pub struct Info {
     pub volumes: Vec<Volume>,
     pub disks: Vec<Disk>,
     pub displays: Vec<Display>,
+    /// More `display` values, by the display's name in the scan.
+    pub screens: Vec<(String, crate::modules::Vars)>,
     pub batteries: Vec<Battery>,
     pub shell: Option<env::Shell>,
     pub desktop: Option<String>,
@@ -130,6 +132,12 @@ pub fn software(info: &mut Info, has: &dyn Fn(&str) -> bool) {
     }
     if has("terminal") {
         time("terminal", &mut |i| i.terminal = env::terminal());
+    }
+    #[cfg(windows)]
+    if has("display") {
+        time("display details", &mut |i| {
+            i.screens = crate::screens::details()
+        });
     }
     if has("locale") {
         info.locale = env::locale();

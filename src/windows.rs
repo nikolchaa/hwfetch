@@ -7,6 +7,7 @@ use crate::modules::Vars;
 
 type Hkey = *mut c_void;
 const CURRENT_USER: Hkey = 0x8000_0001u32 as i32 as isize as Hkey;
+const LOCAL_MACHINE: Hkey = 0x8000_0002u32 as i32 as isize as Hkey;
 const RRF_RT_REG_SZ: u32 = 0x2;
 const RRF_RT_REG_BINARY: u32 = 0x8;
 const RRF_RT_REG_DWORD: u32 = 0x10;
@@ -30,12 +31,18 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-fn reg(key: &str, value: &str, flags: u32) -> Option<Vec<u8>> {
+/// The text before the first NUL.
+pub fn text(units: &[u16]) -> String {
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end]).trim().to_string()
+}
+
+fn reg(root: Hkey, key: &str, value: &str, flags: u32) -> Option<Vec<u8>> {
     let (key, value) = (wide(key), wide(value));
     let mut size = 0u32;
     let read = |data: *mut c_void, size: &mut u32| unsafe {
         RegGetValueW(
-            CURRENT_USER,
+            root,
             key.as_ptr(),
             value.as_ptr(),
             flags,
@@ -61,18 +68,23 @@ fn utf16(bytes: &[u8]) -> String {
         .0
         .iter()
         .map(|c| u16::from_le_bytes(*c))
-        .take_while(|&u| u != 0)
         .collect();
-    String::from_utf16_lossy(&units).trim().to_string()
+    text(&units)
 }
 
 fn reg_str(key: &str, value: &str) -> Option<String> {
-    Some(utf16(&reg(key, value, RRF_RT_REG_SZ)?)).filter(|s| !s.is_empty())
+    Some(utf16(&reg(CURRENT_USER, key, value, RRF_RT_REG_SZ)?)).filter(|s| !s.is_empty())
 }
 
 fn reg_u32(key: &str, value: &str) -> Option<u32> {
-    let data = reg(key, value, RRF_RT_REG_DWORD)?;
+    let data = reg(CURRENT_USER, key, value, RRF_RT_REG_DWORD)?;
     Some(u32::from_le_bytes(data.get(..4)?.try_into().ok()?))
+}
+
+/// What a monitor says about itself, by its device instance.
+pub fn edid(instance: &str) -> Option<Vec<u8>> {
+    let key = format!(r"SYSTEM\CurrentControlSet\Enum\{instance}\Device Parameters");
+    reg(LOCAL_MACHINE, &key, "EDID", RRF_RT_REG_BINARY)
 }
 
 fn file_stem(path: &str) -> &str {
@@ -108,6 +120,7 @@ pub fn look() -> Look {
 
     // A LOGFONTW: the height at 96 dpi first, the face name from byte 28.
     let font = reg(
+        CURRENT_USER,
         r"Control Panel\Desktop\WindowMetrics",
         "MessageFont",
         RRF_RT_REG_BINARY,

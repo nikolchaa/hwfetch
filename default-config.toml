@@ -176,7 +176,7 @@ mounts = ["/", "C:\\"]    # or ["*"] for every volume
 [module.display]
 label = "Display[ ({name})]"
 format = '{width}x{height}[ @ {refresh} Hz][ in {inches}"][ \[{kind}\]]'
-# also: {vendor} {scale} {ppi}
+# also: {vendor} {scale} {ppi} {connection} {year} {depth} {hdr}
 
 [module.battery]
 label = "Battery[ ({model})]"

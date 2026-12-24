@@ -2,6 +2,7 @@
 // needed by one section, or only at full detail, so they load on first call.
 const DELAYED: &[&str] = &[
     "advapi32.dll",
+    "api-ms-win-shcore-scaling-l1-1-1.dll",
     "bluetoothapis.dll",
     "cfgmgr32.dll",
     "combase.dll",

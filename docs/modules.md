@@ -21,7 +21,7 @@ a system prints nothing there.
 | `uptime` | Time since boot | `{pretty}` `{days}` `{hours}` `{minutes}` `{seconds}` | L M W |
 | `packages` | Installed packages, per manager | `{pretty}` `{total}`, and one per manager: `{rpm}` `{dpkg}` `{pacman}` `{apk}` `{xbps}` `{emerge}` `{flatpak}` `{snap}` `{brew}` `{macports}` `{scoop}` `{choco}` | L M W |
 | `shell` | The login shell and its version | `{name}` `{version}` | L M, W when `$SHELL` is set |
-| `display` | Each display's resolution and refresh rate | `{width}` `{height}` `{refresh}` `{name}` `{vendor}` `{inches}` `{ppi}` `{kind}` `{scale}` | L M W |
+| `display` | Each display's resolution and refresh rate | `{width}` `{height}` `{refresh}` `{name}` `{vendor}` `{inches}` `{ppi}` `{kind}` `{scale}` `{connection}` `{year}` `{depth}` `{hdr}` | L M W |
 | `de` | The desktop environment | `{name}` `{version}` `{session}` | L M |
 | `wm` | The window manager or compositor | `{name}` `{session}` | L |
 | `wm_theme` | The window manager's theme | `{name}` | L |
@@ -51,6 +51,9 @@ Some notes on these:
 - **Terminal font** knows kitty, Alacritty, foot, Konsole, Ptyxis and GNOME
   Terminal on Linux; iTerm2, Terminal.app, kitty and Alacritty on macOS; and
   Windows Terminal and the console on Windows.
+- **`display`** can say how each screen is plugged in, like HDMI, with
+  `{connection}` on Linux and Windows. `{depth}`, its bits per colour, and
+  `{hdr}`, which says HDR while that is on, are read on Windows.
 - **`gpu`** shows every real GPU, in the order the system lists them.
   `kinds = ["discrete", "integrated"]` shows just those, in that order.
   `software` is a renderer like Windows' Microsoft Basic Render Driver, which

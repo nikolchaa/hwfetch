@@ -17,6 +17,8 @@ mod packages;
 mod picture;
 #[cfg(any(target_os = "macos", test))]
 mod plist;
+#[cfg(windows)]
+mod screens;
 mod slow;
 mod style;
 mod system;
