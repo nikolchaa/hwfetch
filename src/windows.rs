@@ -1,9 +1,14 @@
 //! Desktop details Windows keeps in the registry and the shell.
 
 use std::ffi::c_void;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
 
 use crate::desktop::Look;
+use crate::env::{shell_version, Shell};
 use crate::modules::Vars;
+
+use windows_sys::Win32::Foundation::FILETIME;
 
 type Hkey = *mut c_void;
 const CURRENT_USER: Hkey = 0x8000_0001u32 as i32 as isize as Hkey;
@@ -175,9 +180,147 @@ pub fn accent() -> Option<crate::style::Color> {
     ))
 }
 
+/// The shell this was run from.
+pub fn shell() -> Option<Shell> {
+    ancestors().find_map(|path| {
+        let name = path.file_stem()?.to_str()?.to_lowercase();
+        let (name, version) = match name.as_str() {
+            "powershell" | "powershell_ise" => ("PowerShell", powershell_version()),
+            "pwsh" => ("PowerShell", file_version(&path)),
+            "cmd" => ("cmd", None),
+            "bash" | "dash" | "elvish" | "fish" | "ksh" | "nu" | "sh" | "tcsh" | "zsh" => {
+                (name.as_str(), shell_version(&path, &name))
+            }
+            _ => return None,
+        };
+        Some(Shell {
+            name: name.to_string(),
+            version,
+        })
+    })
+}
+
+/// The programs this was started from, the nearest first.
+fn ancestors() -> impl Iterator<Item = PathBuf> {
+    std::iter::successors(process(std::process::id()), |child| {
+        // Once a parent has ended, its ID can go to a newer process.
+        process(parent(child)?).filter(|parent| started(parent) <= started(child))
+    })
+    .skip(1)
+    .take(8)
+    .filter_map(|process| program(&process))
+}
+
+/// A process, opened only to ask about it.
+fn process(id: u32) -> Option<OwnedHandle> {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id) };
+    (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })
+}
+
+fn parent(process: &OwnedHandle) -> Option<u32> {
+    use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+    use windows_sys::Win32::System::Threading::PROCESS_BASIC_INFORMATION;
+    let mut about = PROCESS_BASIC_INFORMATION::default();
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.as_raw_handle(),
+            ProcessBasicInformation,
+            (&raw mut about).cast(),
+            std::mem::size_of::<PROCESS_BASIC_INFORMATION>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    (status == 0).then_some(about.InheritedFromUniqueProcessId as u32)
+}
+
+fn started(process: &OwnedHandle) -> u64 {
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+    let mut times = [FILETIME::default(); 4];
+    let [start, end, kernel, user] = &mut times;
+    unsafe { GetProcessTimes(process.as_raw_handle(), start, end, kernel, user) };
+    ticks(times[0])
+}
+
+/// The file a process runs.
+fn program(process: &OwnedHandle) -> Option<PathBuf> {
+    use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
+    let mut path = [0u16; 1024];
+    let mut len = path.len() as u32;
+    let found = unsafe {
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, path.as_mut_ptr(), &mut len)
+    };
+    (found != 0).then(|| text(&path).into())
+}
+
+/// Only its "5.1": after an update, the rest differs from what PowerShell says.
+fn powershell_version() -> Option<String> {
+    let key = r"SOFTWARE\Microsoft\PowerShell\3\PowerShellEngine";
+    let version = utf16(&reg(
+        LOCAL_MACHINE,
+        key,
+        "PowerShellVersion",
+        RRF_RT_REG_SZ,
+    )?);
+    let mut parts = version.split('.');
+    Some(format!("{}.{}", parts.next()?, parts.next()?))
+}
+
+/// The version written in a program's file.
+fn file_version(path: &Path) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO,
+    };
+    let path = wide(path.to_str()?);
+    let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), std::ptr::null_mut()) };
+    let mut info = vec![0u32; (size as usize).div_ceil(4)];
+    let mut version: *mut c_void = std::ptr::null_mut();
+    let mut len = 0u32;
+    let found = size > 0
+        && unsafe {
+            GetFileVersionInfoW(path.as_ptr(), 0, size, info.as_mut_ptr().cast()) != 0
+                && VerQueryValueW(
+                    info.as_ptr().cast(),
+                    wide(r"\").as_ptr(),
+                    &mut version,
+                    &mut len,
+                ) != 0
+        };
+    if !found || (len as usize) < std::mem::size_of::<VS_FIXEDFILEINFO>() {
+        return None;
+    }
+    let version = unsafe { &*version.cast::<VS_FIXEDFILEINFO>() };
+    let (high, low) = (version.dwProductVersionMS, version.dwProductVersionLS);
+    Some(format!("{}.{}.{}", high >> 16, high & 0xFFFF, low >> 16))
+}
+
+/// The terminal by its window, for one that sets no variable: the console, or
+/// Windows Terminal when Windows picked it for a program started elsewhere.
+pub fn terminal() -> Option<String> {
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GA_ROOTOWNER};
+    let console = unsafe { GetConsoleWindow() };
+    if console.is_null() {
+        return None;
+    }
+    let mut class = [0u16; 64];
+    unsafe {
+        // A terminal's window owns the stand-in that its programs get.
+        let window = GetAncestor(console, GA_ROOTOWNER);
+        GetClassNameW(window, class.as_mut_ptr(), class.len() as i32);
+    }
+    let name = match text(&class).as_str() {
+        "ConsoleWindowClass" => "Windows Console",
+        "CASCADIA_HOSTING_WINDOW_CLASS" => "Windows Terminal",
+        _ => return None,
+    };
+    Some(name.into())
+}
+
 /// The font of the Windows Terminal profile this runs in, or the console's.
 pub fn terminal_font() -> Option<(String, Option<String>)> {
-    if std::env::var_os("WT_SESSION").is_none() {
+    let terminal = crate::env::terminal()?;
+    if terminal == "Windows Console" {
         // The console's stand-in for its default font, Consolas.
         let face = reg_str("Console", "FaceName").map(|f| {
             if f == "__DefaultTTFont__" {
@@ -191,7 +334,10 @@ pub fn terminal_font() -> Option<(String, Option<String>)> {
             .filter(|&h| h > 0);
         return Some((face, px.map(|h| (h * 72 / 96).to_string())));
     }
-    let local = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    if terminal != "Windows Terminal" {
+        return None;
+    }
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
     let settings = [
         r"Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json",
         r"Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json",
@@ -313,17 +459,19 @@ fn power_adapter() -> Vec<Vars> {
     vec![vec![("state", state.into())]]
 }
 
+fn ticks(time: FILETIME) -> u64 {
+    u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
+}
+
 /// All processor time since startup, and how much of it was idle.
 pub fn cpu_time() -> Option<(u64, u64)> {
-    use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetSystemTimes;
     let mut times = [FILETIME::default(); 3];
     let [idle, kernel, user] = &mut times;
     if unsafe { GetSystemTimes(idle, kernel, user) } == 0 {
         return None;
     }
-    let [idle, kernel, user] =
-        times.map(|t| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime));
+    let [idle, kernel, user] = times.map(ticks);
     // Windows counts idle time as the kernel's too.
     Some((kernel + user, idle))
 }
@@ -690,5 +838,12 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&jsonc(text)).unwrap();
         assert_eq!(v["a"], "//not a comment");
         assert_eq!(v["b"], serde_json::json!([1, 2]));
+    }
+
+    #[test]
+    fn a_program_tells_its_version() {
+        let cmd = std::env::var("ComSpec").unwrap();
+        let version = file_version(Path::new(&cmd)).unwrap();
+        assert!(version.starts_with("10.0."), "{version}");
     }
 }

@@ -20,7 +20,7 @@ a system prints nothing there.
 | `kernel` | The kernel release | `{release}` | L M W |
 | `uptime` | Time since boot | `{pretty}` `{days}` `{hours}` `{minutes}` `{seconds}` | L M W |
 | `packages` | Installed packages, per manager | `{pretty}` `{total}`, and one per manager: `{rpm}` `{dpkg}` `{pacman}` `{apk}` `{xbps}` `{emerge}` `{flatpak}` `{snap}` `{brew}` `{macports}` `{scoop}` `{choco}` | L M W |
-| `shell` | The login shell and its version | `{name}` `{version}` | L M, W when `$SHELL` is set |
+| `shell` | The login shell, or on Windows the one hwfetch runs in, and its version | `{name}` `{version}` | L M W |
 | `display` | Each display's resolution and refresh rate | `{width}` `{height}` `{refresh}` `{name}` `{vendor}` `{inches}` `{ppi}` `{kind}` `{scale}` `{connection}` `{year}` `{depth}` `{hdr}` | L M W |
 | `de` | The desktop environment | `{name}` `{version}` `{session}` | L M |
 | `wm` | The window manager or compositor | `{name}` `{session}` | L |

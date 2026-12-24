@@ -28,16 +28,22 @@ pub struct Shell {
     pub version: Option<String>,
 }
 
+/// The login shell, or on Windows the one this was run from.
 pub fn shell() -> Option<Shell> {
+    #[cfg(windows)]
+    if let Some(shell) = crate::windows::shell() {
+        return Some(shell);
+    }
     let path = PathBuf::from(std::env::var_os("SHELL")?);
-    let name = path.file_name()?.to_string_lossy().into_owned();
+    let name = path.file_name()?.to_string_lossy();
+    let name = name.strip_suffix(".exe").unwrap_or(&name).to_string();
     let version = shell_version(&path, &name);
     Some(Shell { name, version })
 }
 
 /// Asking the shell for its version means starting it, so the answer is
 /// cached until the binary changes.
-fn shell_version(path: &Path, name: &str) -> Option<String> {
+pub fn shell_version(path: &Path, name: &str) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     let mtime = meta
         .modified()
@@ -169,6 +175,7 @@ pub fn terminal() -> Option<String> {
     }
     let known = [
         ("WT_SESSION", "Windows Terminal"),
+        ("ConEmuPID", "ConEmu"),
         ("KITTY_WINDOW_ID", "kitty"),
         ("ALACRITTY_WINDOW_ID", "Alacritty"),
         ("WEZTERM_EXECUTABLE", "WezTerm"),
@@ -205,7 +212,10 @@ fn parent_terminal() -> Option<String> {
     None
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+use crate::windows::terminal as parent_terminal;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn parent_terminal() -> Option<String> {
     None
 }
