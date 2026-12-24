@@ -419,6 +419,9 @@ fn empty_reason(module: &str) -> &'static str {
     match module {
         "keyboard" | "mouse" | "gamepad" if cfg!(windows) => "none is connected",
         "camera" if cfg!(windows) => "none is connected and switched on",
+        "loadavg" | "init" | "login_manager" | "wm_theme" | "icons" if cfg!(windows) => {
+            "Windows has nothing like this"
+        }
         "btrfs" | "bootmgr" | "login_manager" | "media" | "opengl" | "wm_theme" | "icons"
             if !cfg!(target_os = "linux") =>
         {
@@ -431,7 +434,7 @@ fn empty_reason(module: &str) -> &'static str {
         {
             "hwfetch only reads this on Linux and Windows so far"
         }
-        "loadavg" | "terminal_theme" if cfg!(windows) => "hwfetch doesn't read this on Windows yet",
+        "terminal_theme" if cfg!(windows) => "hwfetch doesn't read this on Windows yet",
         "host" | "bios" | "board" | "chassis" => {
             "no DMI information (common in containers and some VMs)"
         }
@@ -445,6 +448,9 @@ fn empty_reason(module: &str) -> &'static str {
         "brightness" => "no built-in display whose brightness can be read",
         "wifi" => "NetworkManager reports no active Wi-Fi connection",
         "media" => "no MPRIS media player is running",
+        "shell" if cfg!(windows) => "not started from a shell hwfetch knows",
+        "shell" => "$SHELL isn't set",
+        "terminal" => "not run in a terminal hwfetch knows",
         "terminal_font" => "the terminal isn't one hwfetch knows, or its config couldn't be read",
         "theme" | "icons" | "font" | "cursor" | "wm_theme" | "wallpaper"
             if cfg!(target_os = "linux") =>
@@ -462,6 +468,7 @@ fn empty_reason(module: &str) -> &'static str {
         "opengl" => "no EGL/OpenGL driver could be loaded",
         "public_ip" | "weather" => "the request failed or timed out",
         "local_ip" => "no interface that is up has an IPv4 address",
+        "editor" => "neither $VISUAL nor $EDITOR is set",
         "net_io" => "no interface has the default route",
         "terminal_size" => "standard output isn't a terminal",
         "users" if cfg!(target_os = "linux") => "logind reports no sessions",
