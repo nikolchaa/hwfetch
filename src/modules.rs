@@ -363,6 +363,7 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
                     GpuKind::Discrete => "Discrete",
                     GpuKind::Integrated => "Integrated",
                     GpuKind::Virtual => "Virtual",
+                    GpuKind::Cpu => "Software",
                     _ => "",
                 };
                 let mut v = vec![
@@ -589,9 +590,15 @@ mod tests {
     use super::*;
     use hwinfo_core::{Gpu, GpuApiSupport};
 
-    /// The models that get a line when the scan lists `adapters`, with
-    /// `software` left at its default or set in the config.
-    fn gpu_lines(adapters: &[(&str, GpuKind)], software: Option<bool>) -> Vec<String> {
+    const NVIDIA: (&str, GpuKind) = ("RTX 4060", GpuKind::Discrete);
+    const INTEL: (&str, GpuKind) = ("UHD Graphics", GpuKind::Integrated);
+    const VIRTIO: (&str, GpuKind) = ("Virtio GPU", GpuKind::Virtual);
+    const NOUVEAU: (&str, GpuKind) = ("GeForce GTX 1060", GpuKind::Unknown);
+    const SOFTWARE: (&str, GpuKind) = ("Basic Render Driver", GpuKind::Cpu);
+
+    /// The value of `key` in each line when the scan lists `adapters` and the
+    /// module's table holds `config`.
+    fn gpu_lines(key: &str, adapters: &[(&str, GpuKind)], config: &str) -> Vec<String> {
         let gpu = |&(model, kind): &(&str, GpuKind)| -> Gpu {
             serde_json::from_value(serde_json::json!({
                 "manufacturer": "",
@@ -605,48 +612,41 @@ mod tests {
             gpu: adapters.iter().map(gpu).collect(),
             ..Info::default()
         };
-        let cfg = crate::config::defaults();
-        let mut module = cfg.module["gpu"].clone();
-        module.software = software.or(module.software);
-        collect("gpu", &info, &module, &Units::new(&cfg))
+        let module: Module = toml::from_str(config).unwrap();
+        let units = Units::new(&crate::config::defaults());
+        collect("gpu", &info, &module, &units)
             .iter()
-            .filter_map(|vars| vars.iter().find(|(k, _)| *k == "model"))
-            .map(|(_, model)| model.clone())
+            .filter_map(|vars| vars.iter().find(|(k, _)| *k == key))
+            .map(|(_, value)| value.clone())
             .collect()
     }
 
     #[test]
     fn software_gpus_show_only_without_a_real_one() {
-        let software = ("Microsoft Basic Render Driver", GpuKind::Cpu);
-        let nvidia = ("RTX 4060", GpuKind::Discrete);
-        let intel = ("UHD Graphics", GpuKind::Integrated);
-        let virtio = ("Virtio GPU", GpuKind::Virtual);
-        let unknown = ("Radeon", GpuKind::Unknown);
+        let models = |adapters: &[(&str, GpuKind)]| gpu_lines("model", adapters, "");
 
-        assert_eq!(
-            gpu_lines(&[nvidia, intel, software], None),
-            ["RTX 4060", "UHD Graphics"]
-        );
-        assert_eq!(gpu_lines(&[software, virtio], None), ["Virtio GPU"]);
-        assert_eq!(gpu_lines(&[software, unknown], None), ["Radeon"]);
-        assert_eq!(
-            gpu_lines(&[software], None),
-            ["Microsoft Basic Render Driver"]
-        );
-        assert!(gpu_lines(&[], None).is_empty());
+        assert_eq!(models(&[NVIDIA, INTEL, SOFTWARE]), [NVIDIA.0, INTEL.0]);
+        assert_eq!(models(&[SOFTWARE, VIRTIO]), [VIRTIO.0]);
+        assert_eq!(models(&[SOFTWARE, NOUVEAU]), [NOUVEAU.0]);
+        assert_eq!(models(&[SOFTWARE]), [SOFTWARE.0]);
+        assert!(models(&[]).is_empty());
     }
 
     #[test]
     fn software_gpus_show_when_the_config_asks() {
-        let nvidia = ("RTX 4060", GpuKind::Discrete);
-        let software = ("Microsoft Basic Render Driver", GpuKind::Cpu);
-        let both = [nvidia, software];
+        let models = |config| gpu_lines("model", &[NVIDIA, SOFTWARE], config);
 
+        assert_eq!(models("software = true"), [NVIDIA.0, SOFTWARE.0]);
+        assert_eq!(models("software = false"), [NVIDIA.0]);
+    }
+
+    #[test]
+    fn every_gpu_kind_but_unknown_has_a_name() {
+        let all = [NVIDIA, INTEL, VIRTIO, SOFTWARE, NOUVEAU];
         assert_eq!(
-            gpu_lines(&both, Some(true)),
-            ["RTX 4060", "Microsoft Basic Render Driver"]
+            gpu_lines("kind", &all, "software = true"),
+            ["Discrete", "Integrated", "Virtual", "Software", ""]
         );
-        assert_eq!(gpu_lines(&both, Some(false)), ["RTX 4060"]);
     }
 
     #[test]
