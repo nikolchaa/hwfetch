@@ -567,8 +567,8 @@ pub fn command(m: &Module) -> Vec<Vars> {
 /// Each Vulkan device with its API version and driver, by loading the
 /// system's loader at run time.
 fn vulkan(_: &Module) -> Vec<Vars> {
-    use std::ffi::c_void;
-    type GetProc = unsafe extern "C" fn(*mut c_void, *const i8) -> *mut c_void;
+    use std::ffi::{c_char, c_void};
+    type GetProc = unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void;
     type Create = unsafe extern "C" fn(*const InstanceInfo, *const c_void, *mut *mut c_void) -> i32;
     type Enumerate = unsafe extern "C" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
     type Props2 = unsafe extern "C" fn(*mut c_void, *mut Properties2);
@@ -581,17 +581,17 @@ fn vulkan(_: &Module) -> Vec<Vars> {
         flags: u32,
         app: *const AppInfo,
         layers: u32,
-        layer_names: *const *const i8,
+        layer_names: *const *const c_char,
         extensions: u32,
-        extension_names: *const *const i8,
+        extension_names: *const *const c_char,
     }
     #[repr(C)]
     struct AppInfo {
         s_type: u32,
         next: *const c_void,
-        app_name: *const i8,
+        app_name: *const c_char,
         app_version: u32,
-        engine_name: *const i8,
+        engine_name: *const c_char,
         engine_version: u32,
         api_version: u32,
     }
@@ -703,7 +703,7 @@ fn vulkan(_: &Module) -> Vec<Vars> {
 /// The OpenGL version and renderer from a surfaceless EGL context.
 #[cfg(target_os = "linux")]
 fn opengl(_: &Module) -> Vec<Vars> {
-    use std::ffi::c_void;
+    use std::ffi::{c_char, c_void};
     type GetDisplay = unsafe extern "C" fn(u32, *mut c_void, *const isize) -> *mut c_void;
     type Init = unsafe extern "C" fn(*mut c_void, *mut i32, *mut i32) -> u32;
     type Bind = unsafe extern "C" fn(u32) -> u32;
@@ -711,9 +711,9 @@ fn opengl(_: &Module) -> Vec<Vars> {
         unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *const i32) -> *mut c_void;
     type MakeCurrent =
         unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32;
-    type GetProc = unsafe extern "C" fn(*const i8) -> *mut c_void;
+    type GetProc = unsafe extern "C" fn(*const c_char) -> *mut c_void;
     type Terminate = unsafe extern "C" fn(*mut c_void) -> u32;
-    type GetString = unsafe extern "C" fn(u32) -> *const i8;
+    type GetString = unsafe extern "C" fn(u32) -> *const c_char;
 
     unsafe {
         let Some(egl) = dlopen(&["libEGL.so.1", "libEGL.so"]) else {
