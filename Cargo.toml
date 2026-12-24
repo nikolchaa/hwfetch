@@ -9,7 +9,7 @@ readme = "README.md"
 keywords = ["fetch", "neofetch", "sysinfo", "hardware", "cli"]
 categories = ["command-line-utilities"]
 rust-version = "1.95"
-exclude = [".github", "assets"]
+exclude = [".copr", ".github", "assets"]
 
 [dependencies]
 hwinfo-core = { version = "1.2", default-features = false, features = ["battery"] }
