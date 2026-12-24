@@ -308,6 +308,41 @@ fn power_adapter() -> Vec<Vars> {
     vec![vec![("state", state.into())]]
 }
 
+/// All processor time since startup, and how much of it was idle.
+pub fn cpu_time() -> Option<(u64, u64)> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    let mut times = [FILETIME::default(); 3];
+    let [idle, kernel, user] = &mut times;
+    if unsafe { GetSystemTimes(idle, kernel, user) } == 0 {
+        return None;
+    }
+    let [idle, kernel, user] =
+        times.map(|t| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime));
+    // Windows counts idle time as the kernel's too.
+    Some((kernel + user, idle))
+}
+
+/// The index of the interface Windows would reach the internet through.
+pub fn default_route() -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::GetBestInterface;
+    let mut index = 0u32;
+    let anywhere = u32::from_ne_bytes([1, 1, 1, 1]);
+    (unsafe { GetBestInterface(anywhere, &mut index) } == 0).then_some(index)
+}
+
+/// An interface's name, traffic and so on.
+pub fn interface(
+    index: u32,
+) -> Option<windows_sys::Win32::NetworkManagement::IpHelper::MIB_IF_ROW2> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetIfEntry2, MIB_IF_ROW2};
+    let mut row = MIB_IF_ROW2 {
+        InterfaceIndex: index,
+        ..Default::default()
+    };
+    (unsafe { GetIfEntry2(&mut row) } == 0).then_some(row)
+}
+
 /// The DNS servers Windows resolves with, IPv4 only.
 pub fn dns() -> Vec<Vars> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetNetworkParams, FIXED_INFO_W2KSP1};

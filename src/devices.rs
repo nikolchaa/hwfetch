@@ -162,3 +162,15 @@ pub fn brightness() -> Vec<Vars> {
         })
         .collect()
 }
+
+/// Bytes every drive has read and written since Windows started it.
+pub fn disk_bytes() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::Ioctl::{
+        DISK_PERFORMANCE, GUID_DEVINTERFACE_DISK, IOCTL_DISK_PERFORMANCE,
+    };
+    paths(&GUID_DEVINTERFACE_DISK, IN_USE)
+        .iter()
+        .filter_map(|path| ask(path, IOCTL_DISK_PERFORMANCE))
+        .map(|disk: DISK_PERFORMANCE| (disk.BytesRead as u64, disk.BytesWritten as u64))
+        .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+}

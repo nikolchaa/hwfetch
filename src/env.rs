@@ -241,7 +241,7 @@ pub struct LocalIp {
 }
 
 #[cfg(target_os = "linux")]
-fn default_route() -> Option<String> {
+pub fn default_route() -> Option<String> {
     let table = std::fs::read_to_string("/proc/net/route").ok()?;
     table.lines().skip(1).find_map(|line| {
         let mut fields = line.split_whitespace();
@@ -251,7 +251,7 @@ fn default_route() -> Option<String> {
 }
 
 #[cfg(all(unix, not(target_os = "linux")))]
-fn default_route() -> Option<String> {
+pub fn default_route() -> Option<String> {
     None
 }
 
@@ -311,15 +311,12 @@ pub fn local_ip() -> Option<LocalIp> {
 /// milliseconds; these three lookups touch only that interface.
 #[cfg(windows)]
 pub fn local_ip() -> Option<LocalIp> {
+    use crate::windows::{default_route, interface, text};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetBestInterface, GetIfEntry2, GetIpAddrTable, MIB_IF_ROW2, MIB_IPADDRROW_XP,
-        MIB_IPADDRTABLE,
+        GetIpAddrTable, MIB_IPADDRROW_XP, MIB_IPADDRTABLE,
     };
 
-    let mut index = 0u32;
-    let route = u32::from_ne_bytes([1, 1, 1, 1]);
-    unsafe { GetBestInterface(route, &mut index) };
-
+    let route = default_route();
     let mut size = 0u32;
     unsafe { GetIpAddrTable(std::ptr::null_mut(), &mut size, 0) };
     let mut buffer = vec![0u64; size as usize / 8 + 1];
@@ -334,19 +331,10 @@ pub fn local_ip() -> Option<LocalIp> {
     let row = rows
         .iter()
         .filter(usable)
-        .find(|r| r.dwIndex == index)
+        .find(|r| Some(r.dwIndex) == route)
         .or_else(|| rows.iter().find(usable))?;
-
-    let mut entry: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
-    entry.InterfaceIndex = row.dwIndex;
-    let interface = if unsafe { GetIfEntry2(&mut entry) } == 0 {
-        let len = entry.Alias.iter().position(|&c| c == 0).unwrap_or(0);
-        String::from_utf16_lossy(&entry.Alias[..len])
-    } else {
-        String::new()
-    };
     Some(LocalIp {
-        interface,
+        interface: interface(row.dwIndex).map_or_else(String::new, |i| text(&i.Alias)),
         address: std::net::Ipv4Addr::from(row.dwAddr.to_ne_bytes()).to_string(),
         prefix: row.dwMask.count_ones(),
     })

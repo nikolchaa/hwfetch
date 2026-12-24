@@ -161,32 +161,48 @@ fn terminal_font(_: &Module) -> Vec<Vars> {
         .unwrap_or_default()
 }
 
-fn cpu_usage(m: &Module) -> Vec<Vars> {
-    let sample = || -> Option<(u64, u64)> {
-        let stat = std::fs::read_to_string("/proc/stat").ok()?;
-        let f: Vec<u64> = stat
-            .lines()
-            .next()?
-            .split_whitespace()
-            .skip(1)
-            .filter_map(|n| n.parse().ok())
-            .collect();
-        let idle = f.get(3)? + f.get(4).unwrap_or(&0);
-        Some((f.iter().sum(), idle))
-    };
-    let Some((t0, i0)) = sample() else {
-        return Vec::new();
-    };
+/// Two counters that only go up.
+type Counters = (u64, u64);
+
+/// How much two counters grow over the sampling interval.
+fn growth(m: &Module, read: impl Fn() -> Option<Counters>) -> Option<Counters> {
+    let before = read()?;
     std::thread::sleep(interval(m));
-    let Some((t1, i1)) = sample() else {
+    let after = read()?;
+    Some((
+        after.0.saturating_sub(before.0),
+        after.1.saturating_sub(before.1),
+    ))
+}
+
+fn cpu_usage(m: &Module) -> Vec<Vars> {
+    let Some((total, idle)) = growth(m, cpu_time) else {
         return Vec::new();
     };
-    let busy = (t1 - t0).saturating_sub(i1 - i0) as f64;
+    let busy = total.saturating_sub(idle) as f64;
     vec![vec![(
         "percent",
-        format!("{:.0}", busy * 100.0 / (t1 - t0).max(1) as f64),
+        format!("{:.0}", busy * 100.0 / total.max(1) as f64),
     )]]
 }
+
+/// All processor time since startup, and how much of it was idle.
+#[cfg(unix)]
+fn cpu_time() -> Option<Counters> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let f: Vec<u64> = stat
+        .lines()
+        .next()?
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let idle = f.get(3)? + f.get(4).unwrap_or(&0);
+    Some((f.iter().sum(), idle))
+}
+
+#[cfg(windows)]
+use crate::windows::cpu_time;
 
 fn rate(bytes: u64, over: Duration) -> String {
     let per_sec = bytes as f64 / over.as_secs_f64();
@@ -197,78 +213,82 @@ fn rate(bytes: u64, over: Duration) -> String {
     }
 }
 
-/// Bytes read and written by whole disks, not their partitions.
 fn disk_io(m: &Module) -> Vec<Vars> {
-    let sample = || -> Option<(u64, u64)> {
-        let text = std::fs::read_to_string("/proc/diskstats").ok()?;
-        let mut sums = (0, 0);
-        for line in text.lines() {
-            let f: Vec<&str> = line.split_whitespace().collect();
-            let Some(name) = f.get(2) else { continue };
-            if !std::path::Path::new("/sys/block")
-                .join(name)
-                .join("device")
-                .exists()
-            {
-                continue;
-            }
-            sums.0 += f.get(5)?.parse::<u64>().ok()? * 512;
-            sums.1 += f.get(9)?.parse::<u64>().ok()? * 512;
-        }
-        Some(sums)
+    let Some((read, written)) = growth(m, disk_bytes) else {
+        return Vec::new();
     };
     let over = interval(m);
-    let Some((r0, w0)) = sample() else {
-        return Vec::new();
-    };
-    std::thread::sleep(over);
-    let Some((r1, w1)) = sample() else {
-        return Vec::new();
-    };
     vec![vec![
-        ("read", rate(r1 - r0, over)),
-        ("write", rate(w1 - w0, over)),
+        ("read", rate(read, over)),
+        ("write", rate(written, over)),
     ]]
 }
 
+/// Bytes read and written by whole disks, not their partitions.
+#[cfg(unix)]
+fn disk_bytes() -> Option<Counters> {
+    let text = std::fs::read_to_string("/proc/diskstats").ok()?;
+    let mut sums = (0, 0);
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let Some(name) = f.get(2) else { continue };
+        if !std::path::Path::new("/sys/block")
+            .join(name)
+            .join("device")
+            .exists()
+        {
+            continue;
+        }
+        sums.0 += f.get(5)?.parse::<u64>().ok()? * 512;
+        sums.1 += f.get(9)?.parse::<u64>().ok()? * 512;
+    }
+    Some(sums)
+}
+
+#[cfg(windows)]
+use crate::devices::disk_bytes;
+
 /// Traffic on the interface carrying the default route.
 fn net_io(m: &Module) -> Vec<Vars> {
-    let route = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
-    let Some(iface) = route
-        .lines()
-        .skip(1)
-        .find(|l| l.split_whitespace().nth(1) == Some("00000000"))
-        .and_then(|l| l.split_whitespace().next())
-        .map(str::to_string)
-    else {
+    let Some((interface, bytes)) = default_interface() else {
         return Vec::new();
     };
-    let sample = || -> Option<(u64, u64)> {
-        let dir = std::path::Path::new("/sys/class/net")
-            .join(&iface)
-            .join("statistics");
-        let read = |f: &str| {
-            std::fs::read_to_string(dir.join(f))
-                .ok()?
-                .trim()
-                .parse::<u64>()
-                .ok()
-        };
-        Some((read("rx_bytes")?, read("tx_bytes")?))
+    let Some((down, up)) = growth(m, bytes) else {
+        return Vec::new();
     };
     let over = interval(m);
-    let Some((r0, t0)) = sample() else {
-        return Vec::new();
-    };
-    std::thread::sleep(over);
-    let Some((r1, t1)) = sample() else {
-        return Vec::new();
-    };
     vec![vec![
-        ("interface", iface.clone()),
-        ("down", rate(r1 - r0, over)),
-        ("up", rate(t1 - t0, over)),
+        ("interface", interface),
+        ("down", rate(down, over)),
+        ("up", rate(up, over)),
     ]]
+}
+
+/// Its name, and how to read the bytes it has received and sent.
+#[cfg(unix)]
+fn default_interface() -> Option<(String, impl Fn() -> Option<Counters>)> {
+    let name = crate::env::default_route()?;
+    let counters = std::path::Path::new("/sys/class/net")
+        .join(&name)
+        .join("statistics");
+    let read = move |f: &str| {
+        std::fs::read_to_string(counters.join(f))
+            .ok()?
+            .trim()
+            .parse::<u64>()
+            .ok()
+    };
+    Some((name, move || Some((read("rx_bytes")?, read("tx_bytes")?))))
+}
+
+#[cfg(windows)]
+fn default_interface() -> Option<(String, impl Fn() -> Option<Counters>)> {
+    use crate::windows::{default_route, interface, text};
+    let index = default_route()?;
+    let name = text(&interface(index)?.Alias);
+    Some((name, move || {
+        interface(index).map(|i| (i.InOctets, i.OutOctets))
+    }))
 }
 
 /// A plain HTTP GET with a timeout; HTTPS isn't needed for these services.

@@ -109,9 +109,9 @@ everything else, so its time doesn't add to the others'.
 
 | Module | Shows | Placeholders | Waits for | Systems |
 |---|---|---|---|---|
-| `cpu_usage` | CPU usage | `{percent}` `{bar}` | `interval`, 200 ms by default | L |
-| `disk_io` | Disk reads and writes per second | `{read}` `{write}` | `interval` | L |
-| `net_io` | Network traffic per second | `{down}` `{up}` `{interface}` | `interval` | L |
+| `cpu_usage` | CPU usage | `{percent}` `{bar}` | `interval`, 200 ms by default | L W |
+| `disk_io` | Disk reads and writes per second | `{read}` `{write}` | `interval` | L W |
+| `net_io` | Network traffic per second | `{down}` `{up}` `{interface}` | `interval` | L W |
 | `public_ip` | Your public address | `{ip}` | one HTTP request, up to `timeout` | L M W |
 | `weather` | The weather, from wttr.in | `{condition}` `{temp}` `{location}` | one HTTP request, up to `timeout` | L M W |
 | `vulkan` | Each Vulkan device | `{device}` `{api}` `{driver}` `{driver_info}` | loading the Vulkan driver | L M W |

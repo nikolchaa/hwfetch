@@ -427,9 +427,7 @@ fn empty_reason(module: &str) -> &'static str {
         "wifi" if cfg!(target_os = "macos") => {
             "hwfetch only reads this on Linux and Windows so far"
         }
-        "loadavg" | "terminal_theme" | "cpu_usage" | "disk_io" | "net_io" if cfg!(windows) => {
-            "hwfetch doesn't read this on Windows yet"
-        }
+        "loadavg" | "terminal_theme" if cfg!(windows) => "hwfetch doesn't read this on Windows yet",
         "host" | "bios" | "board" | "chassis" => {
             "no DMI information (common in containers and some VMs)"
         }
@@ -460,6 +458,7 @@ fn empty_reason(module: &str) -> &'static str {
         "opengl" => "no EGL/OpenGL driver could be loaded",
         "public_ip" | "weather" => "the request failed or timed out",
         "local_ip" => "no interface that is up has an IPv4 address",
+        "net_io" => "no interface has the default route",
         "terminal_size" => "standard output isn't a terminal",
         "users" if cfg!(target_os = "linux") => "logind reports no sessions",
         "users" => "no logged-in users were found",
