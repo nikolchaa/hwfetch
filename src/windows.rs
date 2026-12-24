@@ -279,6 +279,7 @@ fn jsonc(text: &str) -> String {
 
 /// Modules Windows answers in its own way.
 pub fn module(name: &str) -> Option<Vec<Vars>> {
+    use crate::devices::{inputs, Input};
     Some(match name {
         "processes" => processes(),
         "users" => users(),
@@ -289,6 +290,10 @@ pub fn module(name: &str) -> Option<Vec<Vars>> {
         "terminal_size" => terminal_size(),
         "bluetooth" => crate::devices::bluetooth(),
         "brightness" => crate::devices::brightness(),
+        "keyboard" => inputs(Input::Keyboard),
+        "mouse" => inputs(Input::Mouse),
+        "gamepad" => inputs(Input::Gamepad),
+        "camera" => crate::devices::cameras(),
         _ => return None,
     })
 }

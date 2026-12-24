@@ -9,6 +9,7 @@ const DELAYED: &[&str] = &[
     "d3d11.dll",
     "dxgi.dll",
     "gdi32.dll",
+    "hid.dll",
     "iphlpapi.dll",
     "netapi32.dll",
     "ole32.dll",

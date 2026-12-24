@@ -2,22 +2,25 @@
 
 use std::mem::{size_of, size_of_val};
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 
 use windows_sys::core::GUID;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_DevNode_PropertyW, CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW,
-    CM_Get_Device_Interface_PropertyW, CM_Locate_DevNodeW,
+    CM_Get_Device_Interface_PropertyW, CM_Get_Parent, CM_Locate_DevNodeW,
     CM_GET_DEVICE_INTERFACE_LIST_ALL_DEVICES as EVER_SEEN,
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT as IN_USE, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
 };
 use windows_sys::Win32::Devices::Properties::{
-    DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName, DEVPKEY_Device_InstanceId,
+    DEVPKEY_Device_ContainerId, DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName,
+    DEVPKEY_Device_HardwareIds, DEVPKEY_Device_InstanceId,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, DEVPROPKEY};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
 use crate::modules::Vars;
-use crate::windows::wide;
+use crate::system::tidy;
+use crate::windows::{text, wide};
 
 /// The paths that open the devices of one kind.
 fn paths(kind: &GUID, which: u32) -> Vec<String> {
@@ -58,28 +61,31 @@ fn device(path: &str) -> Option<u32> {
         .then_some(device)
 }
 
-fn property(device: u32, key: &DEVPROPKEY) -> Option<String> {
-    let mut text = [0u16; 256];
-    let (mut kind, mut size) = (0, size_of_val(&text) as u32);
+/// A property, as the units Windows stores it in.
+fn property(device: u32, key: &DEVPROPKEY) -> Option<Vec<u16>> {
+    let mut units = vec![0u16; 1024];
+    let (mut kind, mut size) = (0, 2 * units.len() as u32);
     let found = unsafe {
         CM_Get_DevNode_PropertyW(
             device,
             key,
             &mut kind,
-            text.as_mut_ptr().cast(),
+            units.as_mut_ptr().cast(),
             &mut size,
             0,
         )
     };
-    let end = text.iter().position(|&u| u == 0)?;
-    let text = String::from_utf16_lossy(&text[..end]).trim().to_string();
-    (found == CR_SUCCESS && !text.is_empty()).then_some(text)
+    units.truncate(size as usize / 2);
+    (found == CR_SUCCESS).then_some(units)
 }
 
 /// What Device Manager calls it.
 fn name(device: u32) -> Option<String> {
-    property(device, &DEVPKEY_Device_FriendlyName)
-        .or_else(|| property(device, &DEVPKEY_Device_DeviceDesc))
+    [&DEVPKEY_Device_FriendlyName, &DEVPKEY_Device_DeviceDesc]
+        .into_iter()
+        .filter_map(|key| property(device, key))
+        .map(|units| text(&units))
+        .find(|name| !name.is_empty())
 }
 
 /// Each adapter. Switching Bluetooth off hides the radio, not the adapter.
@@ -120,10 +126,16 @@ pub fn bluetooth() -> Vec<Vars> {
         .collect()
 }
 
-/// A device's answer to a question that needs no rights to ask.
+/// Opens a device only to ask about it, which needs no rights.
+fn open(path: &str) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().access_mode(0).open(path).ok()
+}
+
+/// A device's answer to a question.
 fn ask<T: Copy + Default>(path: &str, question: u32) -> Option<T> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-    let device = std::fs::OpenOptions::new().access_mode(0).open(path).ok()?;
+    use std::os::windows::io::AsRawHandle;
+    let device = open(path)?;
     let mut answer = T::default();
     let mut len = 0u32;
     let answered = unsafe {
@@ -173,4 +185,232 @@ pub fn disk_bytes() -> Option<(u64, u64)> {
         .filter_map(|path| ask(path, IOCTL_DISK_PERFORMANCE))
         .map(|disk: DISK_PERFORMANCE| (disk.BytesRead as u64, disk.BytesWritten as u64))
         .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+/// What one part of an input device is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Input {
+    Keyboard,
+    Mouse,
+    Touchpad,
+    Gamepad,
+}
+
+/// Windows lists a device's keys, pointer and so on apart.
+struct Part {
+    /// The same for every part of one device.
+    whole: (Vec<u16>, String),
+    /// "VID_30FA&PID_1701&MI_01&COL01": sorts parts in the device's own order.
+    id: String,
+    is: Input,
+    path: String,
+    device: u32,
+}
+
+/// The container ID of everything built into the computer.
+const COMPUTER: [u16; 8] = [0, 0, 0, 0, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF];
+
+fn parts() -> Vec<Part> {
+    use windows_sys::Win32::Devices::HumanInterfaceDevice::{
+        GUID_DEVINTERFACE_HID, GUID_DEVINTERFACE_KEYBOARD, GUID_DEVINTERFACE_MOUSE,
+    };
+    let kinds = [
+        (&GUID_DEVINTERFACE_KEYBOARD, Some(Input::Keyboard)),
+        (&GUID_DEVINTERFACE_MOUSE, Some(Input::Mouse)),
+        (&GUID_DEVINTERFACE_HID, None),
+    ];
+    let mut parts = Vec::new();
+    for (kind, is) in kinds {
+        for path in paths(kind, IN_USE) {
+            let Some(device) = device(&path) else {
+                continue;
+            };
+            let Some(is) = is.or_else(|| purpose(device)) else {
+                continue;
+            };
+            let id = path.split('#').nth(1).unwrap_or_default().to_uppercase();
+            let container = property(device, &DEVPKEY_Device_ContainerId);
+            let whole = match container.filter(|c| *c != COMPUTER) {
+                Some(container) => (container, String::new()),
+                None => (Vec::new(), model(&id)),
+            };
+            parts.push(Part {
+                whole,
+                id,
+                is,
+                path,
+                device,
+            });
+        }
+    }
+    parts.sort_by(|a, b| a.id.cmp(&b.id));
+    parts
+}
+
+/// What a HID that Windows treats as neither keyboard nor mouse is for.
+fn purpose(device: u32) -> Option<Input> {
+    let ids = String::from_utf16_lossy(&property(device, &DEVPKEY_Device_HardwareIds)?);
+    ids.split('\0').find_map(|id| match id {
+        "HID_DEVICE_UP:000D_U:0005" => Some(Input::Touchpad),
+        "HID_DEVICE_UP:0001_U:0004" | "HID_DEVICE_UP:0001_U:0005" => Some(Input::Gamepad),
+        _ => None,
+    })
+}
+
+/// The part of an ID that a device's parts share: "VID_30FA&PID_1701".
+fn model(id: &str) -> String {
+    let own = |word: &&str| !["MI_", "COL", "IG_"].iter().any(|p| word.starts_with(p));
+    id.split('&').filter(own).collect::<Vec<_>>().join("&")
+}
+
+/// The part to name each device of one kind by. A device is what its first part
+/// is, so a mouse's macro keys don't make it a keyboard. But a touchpad or a
+/// gamepad always counts, and a receiver may stand for a keyboard and a mouse.
+fn of_kind(parts: &[Part], kind: Input, receiver: impl Fn(&Part) -> bool) -> Vec<&Part> {
+    let mut found = Vec::new();
+    for (i, first) in parts.iter().enumerate() {
+        if parts[..i].iter().any(|p| p.whole == first.whole) {
+            continue;
+        }
+        let part = |is: Input| {
+            let mut whole = parts[i..].iter().filter(|p| p.whole == first.whole);
+            whole.find(|p| p.is == is)
+        };
+        found.extend(match kind {
+            Input::Mouse if part(Input::Touchpad).is_some() => part(Input::Touchpad),
+            Input::Gamepad => part(Input::Gamepad),
+            _ => part(kind).filter(|_| first.is == kind || receiver(first)),
+        });
+    }
+    found
+}
+
+/// Each device of one kind, however many parts it has.
+pub fn inputs(kind: Input) -> Vec<Vars> {
+    static PARTS: OnceLock<Vec<Part>> = OnceLock::new();
+    let parts = PARTS.get_or_init(parts);
+    let receiver = |part: &Part| own_name(part).is_some_and(|n| n.contains("Receiver"));
+    lines(
+        of_kind(parts, kind, receiver)
+            .into_iter()
+            .filter_map(own_name),
+    )
+}
+
+/// What an input device is called: by its owner, by its maker or by Windows.
+fn own_name(part: &Part) -> Option<String> {
+    paired_name(part.device)
+        .or_else(|| product(&part.path))
+        .or_else(|| name(part.device))
+}
+
+/// The name of the paired Bluetooth device this is a part of.
+fn paired_name(part: u32) -> Option<String> {
+    let parent = |device: u32| {
+        let mut parent = 0u32;
+        (unsafe { CM_Get_Parent(&mut parent, device, 0) } == CR_SUCCESS).then_some(parent)
+    };
+    let paired = parent(parent(part)?)?;
+    let id = text(&property(paired, &DEVPKEY_Device_InstanceId)?);
+    id.to_uppercase()
+        .starts_with(r"BTHLE\DEV_")
+        .then(|| name(paired))?
+}
+
+/// The maker and product a HID gives itself.
+fn product(path: &str) -> Option<String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Devices::HumanInterfaceDevice::{
+        HidD_GetManufacturerString, HidD_GetProductString,
+    };
+    let device = open(path)?;
+    let (mut maker, mut product) = ([0u16; 127], [0u16; 127]);
+    let size = size_of_val(&product) as u32;
+    let said = unsafe {
+        HidD_GetManufacturerString(device.as_raw_handle(), maker.as_mut_ptr().cast(), size);
+        HidD_GetProductString(device.as_raw_handle(), product.as_mut_ptr().cast(), size)
+    };
+    let product = text(&product);
+    // The last is all that Windows' driver for built-in touchpads says.
+    if !said || product.is_empty() || product == "HIDI2C Device" {
+        return None;
+    }
+    Some(tidy(format!("{} {product}", text(&maker)).trim()))
+}
+
+pub fn cameras() -> Vec<Vars> {
+    use windows_sys::Win32::Media::KernelStreaming::KSCATEGORY_VIDEO_CAMERA;
+    let cameras = paths(&KSCATEGORY_VIDEO_CAMERA, IN_USE);
+    lines(cameras.iter().filter_map(|path| name(device(path)?)))
+}
+
+/// A line for each different name.
+fn lines(names: impl Iterator<Item = String>) -> Vec<Vars> {
+    let mut lines: Vec<Vars> = Vec::new();
+    for name in names {
+        let line = vec![("name", name)];
+        if !lines.contains(&line) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_devices_are_what_they_were_bought_as() {
+        use Input::{Gamepad, Keyboard, Mouse, Touchpad};
+        let part = |whole: &str, id: &str, is| Part {
+            whole: (Vec::new(), whole.into()),
+            id: id.into(),
+            is,
+            path: String::new(),
+            device: 0,
+        };
+        let parts = [
+            part("touchpad", "FTCS1000", Mouse),
+            part("touchpad", "FTCS1000&COL01", Mouse),
+            part("touchpad", "FTCS1000&COL02", Touchpad),
+            part("ps/2 keyboard", "MSFT0001", Keyboard),
+            part("keyboard with a touchpad", "VID_045E&MI_00", Keyboard),
+            part("keyboard with a touchpad", "VID_045E&MI_01", Mouse),
+            part("keyboard with a touchpad", "VID_045E&MI_02", Touchpad),
+            part("receiver", "VID_046D&MI_00", Keyboard),
+            part("receiver", "VID_046D&MI_01&COL01", Mouse),
+            part("gamepad with keys", "VID_054C&MI_00", Gamepad),
+            part("gamepad with keys", "VID_054C&MI_01", Keyboard),
+            part("mouse with macro keys", "VID_30FA&MI_00", Mouse),
+            part("mouse with macro keys", "VID_30FA&MI_01&COL01", Keyboard),
+        ];
+        let ids = |kind| -> Vec<&str> {
+            of_kind(&parts, kind, |p| p.whole.1 == "receiver")
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect()
+        };
+        assert_eq!(
+            ids(Keyboard),
+            ["MSFT0001", "VID_045E&MI_00", "VID_046D&MI_00"]
+        );
+        assert_eq!(
+            ids(Mouse),
+            [
+                "FTCS1000&COL02",
+                "VID_045E&MI_02",
+                "VID_046D&MI_01&COL01",
+                "VID_30FA&MI_00"
+            ]
+        );
+        assert_eq!(ids(Gamepad), ["VID_054C&MI_00"]);
+    }
+
+    #[test]
+    fn parts_of_a_built_in_device_share_a_model() {
+        assert_eq!(model("FTCS1000"), "FTCS1000");
+        assert_eq!(model("FTCS1000&COL02"), "FTCS1000");
+        assert_eq!(model("VID_30FA&PID_1701&MI_01&COL01"), "VID_30FA&PID_1701");
+    }
 }

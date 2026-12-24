@@ -224,7 +224,7 @@ fn inputs(kind: Input) -> Vec<Vars> {
 
 /// The kernel joins the maker and product strings, which often repeats the
 /// maker: "SteelSeries SteelSeries Rival 3".
-fn tidy(name: &str) -> String {
+pub fn tidy(name: &str) -> String {
     let mut words = name.split_whitespace();
     match (words.next(), words.next()) {
         (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => name[a.len()..].trim_start().to_string(),

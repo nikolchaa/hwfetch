@@ -417,14 +417,18 @@ const LAYOUT: [&str; 3] = ["break", "underline", "palette"];
 /// Why a module came back empty, for `--doctor`.
 fn empty_reason(module: &str) -> &'static str {
     match module {
-        "keyboard" | "mouse" | "gamepad" | "camera" | "btrfs" | "bootmgr" | "login_manager"
-        | "media" | "opengl" | "wm_theme" | "icons"
+        "keyboard" | "mouse" | "gamepad" if cfg!(windows) => "none is connected",
+        "camera" if cfg!(windows) => "none is connected and switched on",
+        "btrfs" | "bootmgr" | "login_manager" | "media" | "opengl" | "wm_theme" | "icons"
             if !cfg!(target_os = "linux") =>
         {
             "hwfetch only reads this on Linux so far"
         }
         "wifi" if cfg!(windows) => "not on Wi-Fi, or the terminal has no location access",
-        "wifi" if cfg!(target_os = "macos") => {
+        "wifi" | "cpu_usage" | "disk_io" | "net_io" | "keyboard" | "mouse" | "gamepad"
+        | "camera"
+            if cfg!(target_os = "macos") =>
+        {
             "hwfetch only reads this on Linux and Windows so far"
         }
         "loadavg" | "terminal_theme" if cfg!(windows) => "hwfetch doesn't read this on Windows yet",

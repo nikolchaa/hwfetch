@@ -90,10 +90,10 @@ None of these take noticeable time.
 | `brightness` | The built-in screen's brightness | `{percent}` `{name}` `{bar}` | L M W |
 | `sound` | Sound cards (L), or the default output (M, W) | `{name}` `{active}` (L: a card that's playing) | L M W |
 | `bluetooth` | Each Bluetooth adapter | `{state}` `{name}` | L M W |
-| `keyboard` | Each keyboard | `{name}` | L |
-| `mouse` | Each mouse or touchpad | `{name}` | L |
-| `gamepad` | Each game controller | `{name}` | L |
-| `camera` | Each camera | `{name}` | L |
+| `keyboard` | Each keyboard | `{name}` | L W |
+| `mouse` | Each mouse or touchpad | `{name}` | L W |
+| `gamepad` | Each game controller | `{name}` | L W |
+| `camera` | Each camera | `{name}` | L W |
 | `btrfs` | Each btrfs filesystem's space | `{label}` `{used}` `{total}` `{percent}` `{profile}` `{devices}` `{bar}` | L |
 | `wallpaper` | The wallpaper's file | `{name}` | L M (14 and later) W |
 | `media` | What's playing, through MPRIS | `{title}` `{artist}` `{album}` `{status}` `{player}` | L |
