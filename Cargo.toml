@@ -9,6 +9,7 @@ readme = "README.md"
 keywords = ["fetch", "neofetch", "sysinfo", "hardware", "cli"]
 categories = ["command-line-utilities"]
 rust-version = "1.95"
+exclude = [".github", "assets"]
 
 [dependencies]
 hwinfo-core = { version = "1.2", default-features = false, features = ["battery"] }
@@ -68,3 +69,41 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# `cargo binstall hwfetch` downloads the release build instead of compiling.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/hwfetch-{ version }-{ target }{ archive-suffix }"
+bin-dir = "hwfetch-{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "zip"
+
+[package.metadata.deb]
+maintainer = "Nikola Ranđelović <contact@nikolchaa.com>"
+section = "utils"
+depends = "libc6 (>= 2.28)"
+extended-description = "Shows your system, hardware and desktop next to a logo, in a few milliseconds."
+assets = [
+  ["target/release/hwfetch", "usr/bin/", "755"],
+  ["man/hwfetch.1", "usr/share/man/man1/", "644"],
+  ["completions/hwfetch.bash", "usr/share/bash-completion/completions/hwfetch", "644"],
+  ["completions/_hwfetch", "usr/share/zsh/site-functions/_hwfetch", "644"],
+  ["completions/hwfetch.fish", "usr/share/fish/vendor_completions.d/hwfetch.fish", "644"],
+  ["README.md", "usr/share/doc/hwfetch/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+  { source = "target/release/hwfetch", dest = "/usr/bin/hwfetch", mode = "755" },
+  { source = "man/hwfetch.1", dest = "/usr/share/man/man1/hwfetch.1", mode = "644", doc = true },
+  { source = "completions/hwfetch.bash", dest = "/usr/share/bash-completion/completions/hwfetch", mode = "644" },
+  { source = "completions/_hwfetch", dest = "/usr/share/zsh/site-functions/_hwfetch", mode = "644" },
+  { source = "completions/hwfetch.fish", dest = "/usr/share/fish/vendor_completions.d/hwfetch.fish", mode = "644" },
+  { source = "LICENSE", dest = "/usr/share/licenses/hwfetch/LICENSE", mode = "644", doc = true },
+]
