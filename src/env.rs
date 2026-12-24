@@ -316,37 +316,45 @@ pub fn local_ip() -> Option<LocalIp> {
     }
 }
 
-/// The IPv4 address of the interface Windows would route to the internet
-/// through. Listing every adapter with `GetAdaptersAddresses` takes several
-/// milliseconds; these three lookups touch only that interface.
+/// The IPv4 address of the interface Windows would reach the internet through,
+/// or else the first that is up and not loopback. `GetAdaptersAddresses` and
+/// `GetIpAddrTable` list them too, but take several milliseconds.
 #[cfg(windows)]
 pub fn local_ip() -> Option<LocalIp> {
     use crate::windows::{default_route, interface, text};
+    use std::net::Ipv4Addr;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
-        GetIpAddrTable, MIB_IPADDRROW_XP, MIB_IPADDRTABLE,
+        FreeMibTable, GetUnicastIpAddressTable, MIB_UNICASTIPADDRESS_ROW,
     };
+    use windows_sys::Win32::Networking::WinSock::{IpDadStatePreferred, AF_INET};
 
-    let route = default_route();
-    let mut size = 0u32;
-    unsafe { GetIpAddrTable(std::ptr::null_mut(), &mut size, 0) };
-    let mut buffer = vec![0u64; size as usize / 8 + 1];
-    let table = buffer.as_mut_ptr().cast::<MIB_IPADDRTABLE>();
-    if size == 0 || unsafe { GetIpAddrTable(table, &mut size, 0) } != 0 {
+    let address = |row: &MIB_UNICASTIPADDRESS_ROW| {
+        Ipv4Addr::from(unsafe { row.Address.Ipv4.sin_addr.S_un.S_addr }.to_ne_bytes())
+    };
+    let mut table = std::ptr::null_mut();
+    if unsafe { GetUnicastIpAddressTable(AF_INET, &mut table) } != 0 {
         return None;
     }
     let rows = unsafe {
-        std::slice::from_raw_parts((*table).table.as_ptr(), (*table).dwNumEntries as usize)
+        let first = (&raw const (*table).Table).cast::<MIB_UNICASTIPADDRESS_ROW>();
+        std::slice::from_raw_parts(first, (*table).NumEntries as usize)
     };
-    let usable = |r: &&MIB_IPADDRROW_XP| r.dwAddr != 0 && r.dwAddr.to_ne_bytes()[0] != 127;
-    let row = rows
+    // An unplugged adapter keeps an address too, but not as a preferred one.
+    let mut usable = rows
         .iter()
-        .filter(usable)
-        .find(|r| Some(r.dwIndex) == route)
-        .or_else(|| rows.iter().find(usable))?;
+        .filter(|r| r.DadState == IpDadStatePreferred && !address(r).is_loopback());
+    let route = default_route();
+    let row = usable
+        .clone()
+        .find(|r| Some(r.InterfaceIndex) == route)
+        .or_else(|| usable.next())
+        .copied();
+    unsafe { FreeMibTable(table.cast()) };
+    let row = row?;
     Some(LocalIp {
-        interface: interface(row.dwIndex).map_or_else(String::new, |i| text(&i.Alias)),
-        address: std::net::Ipv4Addr::from(row.dwAddr.to_ne_bytes()).to_string(),
-        prefix: row.dwMask.count_ones(),
+        interface: interface(row.InterfaceIndex).map_or_else(String::new, |i| text(&i.Alias)),
+        address: address(&row).to_string(),
+        prefix: row.OnLinkPrefixLength.into(),
     })
 }
 
