@@ -98,6 +98,8 @@ pub struct Module {
     pub key_color: Option<String>,
     pub value_color: Option<String>,
     pub mounts: Option<Vec<String>>,
+    /// Whether software GPUs get a line beside a real one.
+    pub software: Option<bool>,
     pub char: Option<String>,
     pub symbol: Option<String>,
     /// Sampling window for the rate modules, in milliseconds.

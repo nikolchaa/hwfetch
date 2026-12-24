@@ -52,7 +52,7 @@ Some notes on these:
   Terminal on Linux; iTerm2, Terminal.app, kitty and Alacritty on macOS; and
   Windows Terminal and the console on Windows.
 - **`gpu`** leaves out software renderers, like Windows' Microsoft Basic Render
-  Driver, unless there is no real GPU.
+  Driver, unless there is no real GPU. `software = true` always shows them.
 - **`{temp}`** for `cpu` and `gpu` is read from Linux's sensors, and only when
   the format or label asks for it.
 - **`{watts}`** is shown on Linux and macOS.

@@ -353,9 +353,10 @@ fn values(name: &str, info: &Info, module: &Module, units: &Units) -> Vec<Vars> 
         }
         "gpu" => {
             // Windows always lists its software renderer beside the real GPUs.
-            let any_real = info.gpu.iter().any(|g| g.kind != GpuKind::Cpu);
+            let hide_software = !module.software.unwrap_or(false)
+                && info.gpu.iter().any(|g| g.kind != GpuKind::Cpu);
             for gpu in &info.gpu {
-                if any_real && gpu.kind == GpuKind::Cpu {
+                if hide_software && gpu.kind == GpuKind::Cpu {
                     continue;
                 }
                 let kind = match gpu.kind {
@@ -588,8 +589,9 @@ mod tests {
     use super::*;
     use hwinfo_core::{Gpu, GpuApiSupport};
 
-    /// The models that get a line when the scan lists `adapters`.
-    fn gpu_lines(adapters: &[(&str, GpuKind)]) -> Vec<String> {
+    /// The models that get a line when the scan lists `adapters`, with
+    /// `software` left at its default or set in the config.
+    fn gpu_lines(adapters: &[(&str, GpuKind)], software: Option<bool>) -> Vec<String> {
         let gpu = |&(model, kind): &(&str, GpuKind)| -> Gpu {
             serde_json::from_value(serde_json::json!({
                 "manufacturer": "",
@@ -604,7 +606,9 @@ mod tests {
             ..Info::default()
         };
         let cfg = crate::config::defaults();
-        collect("gpu", &info, &cfg.module["gpu"], &Units::new(&cfg))
+        let mut module = cfg.module["gpu"].clone();
+        module.software = software.or(module.software);
+        collect("gpu", &info, &module, &Units::new(&cfg))
             .iter()
             .filter_map(|vars| vars.iter().find(|(k, _)| *k == "model"))
             .map(|(_, model)| model.clone())
@@ -620,13 +624,29 @@ mod tests {
         let unknown = ("Radeon", GpuKind::Unknown);
 
         assert_eq!(
-            gpu_lines(&[nvidia, intel, software]),
+            gpu_lines(&[nvidia, intel, software], None),
             ["RTX 4060", "UHD Graphics"]
         );
-        assert_eq!(gpu_lines(&[software, virtio]), ["Virtio GPU"]);
-        assert_eq!(gpu_lines(&[software, unknown]), ["Radeon"]);
-        assert_eq!(gpu_lines(&[software]), ["Microsoft Basic Render Driver"]);
-        assert!(gpu_lines(&[]).is_empty());
+        assert_eq!(gpu_lines(&[software, virtio], None), ["Virtio GPU"]);
+        assert_eq!(gpu_lines(&[software, unknown], None), ["Radeon"]);
+        assert_eq!(
+            gpu_lines(&[software], None),
+            ["Microsoft Basic Render Driver"]
+        );
+        assert!(gpu_lines(&[], None).is_empty());
+    }
+
+    #[test]
+    fn software_gpus_show_when_the_config_asks() {
+        let nvidia = ("RTX 4060", GpuKind::Discrete);
+        let software = ("Microsoft Basic Render Driver", GpuKind::Cpu);
+        let both = [nvidia, software];
+
+        assert_eq!(
+            gpu_lines(&both, Some(true)),
+            ["RTX 4060", "Microsoft Basic Render Driver"]
+        );
+        assert_eq!(gpu_lines(&both, Some(false)), ["RTX 4060"]);
     }
 
     #[test]

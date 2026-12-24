@@ -131,6 +131,7 @@ Some modules have keys of their own:
 | Key | Module | |
 |---|---|---|
 | `mounts` | `disk` | Mount points to show: `["/", "/home"]`. `["*"]` shows every volume once. |
+| `software` | `gpu` | `true` also lists software renderers, like Microsoft Basic Render Driver, beside a real GPU. `false` by default. |
 | `char` | `underline` | The character the line is drawn with. |
 | `symbol` | `palette` | What each colour square is made of, three spaces by default. |
 | `interval` | `cpu_usage`, `disk_io`, `net_io` | How long to sample, in milliseconds. 200 by default. |
