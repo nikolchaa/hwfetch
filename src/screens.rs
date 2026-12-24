@@ -17,9 +17,12 @@ use windows_sys::Win32::Devices::Display::{
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HDMI as HDMI,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL as VIRTUAL,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED as USB,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL as INTERNAL,
     DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS as LVDS,
-    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST as MIRACAST, DISPLAYCONFIG_PATH_INFO,
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST as MIRACAST,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED as EMBEDDED_UDI, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_PATH_TARGET_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
 };
 use windows_sys::Win32::Foundation::{LPARAM, LUID, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -67,9 +70,7 @@ pub fn details() -> Vec<(String, Vars)> {
             .find(|(name, _)| Some(name) == output.as_ref());
         let Some((_, v)) = screen else { continue };
 
-        let monitor: Option<DISPLAYCONFIG_TARGET_DEVICE_NAME> =
-            ask(TARGET_NAME, target.adapterId, target.id);
-        let name = monitor.and_then(|m| name(&text(&m.monitorDevicePath)));
+        let name = monitor(target).and_then(|path| name(&path));
         v.extend(name.map(|n| ("name", n)));
         v.extend(connection(target.outputTechnology).map(|c| ("connection", c.into())));
         if let Some((bits, hdr)) = color(target.adapterId, target.id) {
@@ -78,6 +79,23 @@ pub fn details() -> Vec<(String, Vars)> {
         }
     }
     screens
+}
+
+/// The paths that open the screens built into this computer.
+pub fn built_in() -> Vec<String> {
+    active()
+        .iter()
+        .filter(|path| {
+            [INTERNAL, EDP, EMBEDDED_UDI, LVDS].contains(&path.targetInfo.outputTechnology)
+        })
+        .filter_map(|path| monitor(&path.targetInfo))
+        .collect()
+}
+
+/// The path that opens a screen.
+fn monitor(target: &DISPLAYCONFIG_PATH_TARGET_INFO) -> Option<String> {
+    let monitor: DISPLAYCONFIG_TARGET_DEVICE_NAME = ask(TARGET_NAME, target.adapterId, target.id)?;
+    Some(text(&monitor.monitorDevicePath))
 }
 
 /// Every screen the desktop is on.
